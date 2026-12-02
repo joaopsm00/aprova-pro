@@ -3,6 +3,7 @@ import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 import Shell, { eventText } from "@/components/Shell";
 import ConnectInstagram from "@/components/ConnectInstagram";
+import Avatar from "@/components/Avatar";
 import { supabase, type Overview, type Post, type Delivery } from "@/lib/supabase";
 import { WEEKDAYS, addDays, dayKey, daysFrom, ddmm, fmtDate, fmtTime, relDays, relTime, weekdayOf } from "@/lib/dates";
 import { KIND_LABEL, coverOf, thumb } from "@/lib/drive";
@@ -250,7 +251,7 @@ function ClientCard({ o, posts, today, draft }: { o: Overview; posts: Row[]; tod
   return (
     <Link href={`/clientes/${o.id}`} className="card flex flex-col p-4 transition hover:border-ink">
       <div className="flex items-center gap-3">
-        <span className="grid size-10 shrink-0 place-items-center rounded-full text-sm font-bold text-white" style={{ background: o.color }}>{o.name.trim()[0]}</span>
+        <Avatar name={o.name} color={o.color} url={o.avatar_url} />
         <span className="min-w-0 flex-1">
           <span className="block truncate font-bold">{o.name}</span>
           <span className="block truncate text-sm text-mute">{o.handle ? `@${o.handle.replace(/^@/, "")}` : "sem @"}</span>
@@ -292,12 +293,39 @@ function NewClient({ onClose, onDone }: { onClose: () => void; onDone: () => voi
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
   const [created, setCreated] = useState<{ id: string; handle: string } | null>(null);
+  const [found, setFound] = useState<{ username: string; name: string | null; picture: string | null } | null>(null);
+  const [nameTouched, setNameTouched] = useState(false);
+
+  // Ao digitar o @, procura o perfil no BM. Se a conta já estiver conectada, traz nome e foto.
+  useEffect(() => {
+    const h = handle.trim().replace(/^@/, "");
+    setFound(null);
+    if (h.length < 2) return;
+    const t = setTimeout(async () => {
+      const { data } = await supabase.auth.getSession();
+      const jwt = data.session?.access_token;
+      if (!jwt) return;
+      const r = await fetch(`/api/instagram/perfil?handle=${encodeURIComponent(h)}`, { headers: { Authorization: `Bearer ${jwt}` } }).catch(() => null);
+      const j = r ? await r.json().catch(() => null) : null;
+      if (j?.found) {
+        setFound({ username: j.username, name: j.name, picture: j.picture });
+        if (!nameTouched && j.name) setName(j.name);
+      }
+    }, 600);
+    return () => clearTimeout(t);
+  }, [handle, nameTouched]);
   const save = async (e: React.FormEvent) => {
     e.preventDefault(); setBusy(true);
     const h = handle.trim().replace(/^@/, "") || null;
     const { data, error } = await supabase.from("clients").insert({ name: name.trim(), handle: h, color }).select("id").single();
     setBusy(false);
     if (error || !data) { setErr("Não consegui salvar."); return; }
+    // Conta já conectada: copia a foto do Instagram para o cliente.
+    if (found) {
+      const { data: s } = await supabase.auth.getSession();
+      const jwt = s.session?.access_token;
+      if (jwt) await fetch(`/api/instagram/perfil?handle=${encodeURIComponent(found.username)}&client=${data.id}`, { headers: { Authorization: `Bearer ${jwt}` } }).catch(() => null);
+    }
     onDone();
     // Com @, segue direto para conectar o Instagram; sem @, fecha.
     if (h) setCreated({ id: data.id, handle: h }); else onClose();
@@ -313,12 +341,19 @@ function NewClient({ onClose, onDone }: { onClose: () => void; onDone: () => voi
       <form className="card w-full max-w-md p-6" onClick={(e) => e.stopPropagation()} onSubmit={save}>
         <h2 className="text-xl font-bold">Novo cliente</h2>
         <label className="label mt-5" htmlFor="cn">Nome</label>
-        <input id="cn" className="field" required autoFocus value={name} onChange={(e) => setName(e.target.value)} placeholder="Conecta Agro" />
+        <input id="cn" className="field" required autoFocus value={name} onChange={(e) => { setName(e.target.value); setNameTouched(true); }} placeholder="Conecta Agro" />
         <div className="mt-4 grid grid-cols-[minmax(0,1fr)_auto] gap-3">
           <div><label className="label" htmlFor="ch">@ do Instagram</label><input id="ch" className="field" value={handle} onChange={(e) => setHandle(e.target.value)} placeholder="conectaagro" /></div>
           <div><label className="label" htmlFor="cc">Cor</label><input id="cc" type="color" className="h-[42px] w-14 rounded-lg border border-line bg-card p-1" value={color} onChange={(e) => setColor(e.target.value)} /></div>
         </div>
-        <p className="mt-2 text-xs text-mute">Com o @, o próximo passo mostra como conectar o Instagram ao app.</p>
+        {found ? (
+          <div className="mt-3 flex items-center gap-3 rounded-lg bg-paper p-2">
+            <Avatar name={found.name || found.username} color={color} url={found.picture} />
+            <div className="min-w-0 text-sm"><p className="truncate font-semibold">{found.name || found.username}</p><p className="text-xs text-ok">@{found.username} · já conectado ✓</p></div>
+          </div>
+        ) : (
+          <p className="mt-2 text-xs text-mute">Com o @, o próximo passo mostra como conectar o Instagram ao app. Se a conta já estiver conectada, nome e foto vêm sozinhos.</p>
+        )}
         {err && <p className="mt-3 text-sm text-bad">{err}</p>}
         <div className="mt-6 flex justify-end gap-2">
           <button type="button" className="btn" onClick={onClose}>Cancelar</button>

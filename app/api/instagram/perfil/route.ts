@@ -1,0 +1,37 @@
+import { NextRequest, NextResponse } from "next/server";
+import { createClient } from "@supabase/supabase-js";
+import { profile, token } from "@/lib/instagram";
+import { saveAvatar } from "@/lib/avatar";
+
+// Nome e foto do perfil de um @ conectado ao BM. Só para a equipe.
+// GET /api/instagram/perfil?handle=<@>[&client=<id>]  (com client, também salva a foto no cliente)
+
+const URL = process.env.NEXT_PUBLIC_SUPABASE_URL || "https://mabncfdhybsoncqytpzv.supabase.co";
+const KEY = process.env.NEXT_PUBLIC_SUPABASE_KEY || "sb_publishable_sADGJ7FaR7IyrvmNpx641w_rAVb_Fca";
+
+export async function GET(req: NextRequest) {
+  const jwt = req.headers.get("authorization")?.replace(/^Bearer\s+/i, "") || "";
+  if (!jwt) return NextResponse.json({ error: "sem login" }, { status: 401 });
+  const db = createClient(URL, KEY, { global: { headers: { Authorization: `Bearer ${jwt}` } }, auth: { persistSession: false } });
+  const { data: u } = await db.auth.getUser(jwt);
+  if (!u.user) return NextResponse.json({ error: "sessão inválida" }, { status: 401 });
+  const { data: m } = await db.from("members").select("user_id").eq("user_id", u.user.id).maybeSingle();
+  if (!m) return NextResponse.json({ error: "sem acesso" }, { status: 403 });
+
+  if (!token()) return NextResponse.json({ configured: false, found: false });
+  const handle = req.nextUrl.searchParams.get("handle") || "";
+  const clientId = req.nextUrl.searchParams.get("client") || "";
+
+  try {
+    const p = await profile(handle);
+    if (!p) return NextResponse.json({ configured: true, found: false });
+    let avatar_url: string | null = null;
+    if (clientId && p.picture) {
+      const { data: c } = await db.from("clients").select("id").eq("id", clientId).maybeSingle();
+      if (c) avatar_url = await saveAvatar(clientId, p.picture);
+    }
+    return NextResponse.json({ configured: true, found: true, username: p.username, name: p.name || null, picture: p.picture || null, avatar_url });
+  } catch {
+    return NextResponse.json({ configured: true, found: false });
+  }
+}

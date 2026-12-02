@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
 import { latest, token } from "@/lib/instagram";
+import { saveAvatar } from "@/lib/avatar";
 
 // Últimos posts reais de um cliente no Instagram. Só para quem é da equipe (members).
 // GET /api/instagram/ultimo?client=<id>   com  Authorization: Bearer <access token do Supabase>
@@ -20,7 +21,7 @@ export async function GET(req: NextRequest) {
   const { data: m } = await db.from("members").select("user_id").eq("user_id", u.user.id).maybeSingle();
   if (!m) return NextResponse.json({ error: "sem acesso" }, { status: 403 });
 
-  const { data: c } = await db.from("clients").select("handle").eq("id", clientId).maybeSingle();
+  const { data: c } = await db.from("clients").select("handle,avatar_url").eq("id", clientId).maybeSingle();
   if (!c) return NextResponse.json({ error: "cliente não encontrado" }, { status: 404 });
 
   if (!token()) return NextResponse.json({ configured: false });
@@ -28,6 +29,8 @@ export async function GET(req: NextRequest) {
 
   try {
     const r = await latest(c.handle, 3);
+    // Conectou pelo BM e o cliente ainda não tem foto: copia a do Instagram.
+    if (r.via === "bm" && !c.avatar_url && r.account?.picture) await saveAvatar(clientId, r.account.picture).catch(() => null);
     return NextResponse.json({ configured: true, ...r });
   } catch (e) {
     const msg = e instanceof Error ? e.message : "erro";

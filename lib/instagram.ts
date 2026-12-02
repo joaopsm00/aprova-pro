@@ -332,3 +332,12 @@ export async function publishStep(handle: string, p: PublishablePost, state: Pub
     await sleep(2000);
   }
 }
+
+/** Perfil (nome e foto) de um @ que o token enxerga pelo BM. Sem acesso, devolve null. */
+export async function profile(handle: string): Promise<IgAccount | null> {
+  const h = clean(handle);
+  if (!h || !token()) return null;
+  return (await accounts()).find((a) => a.username.toLowerCase() === h)
+    ?? (await accounts(true)).find((a) => a.username.toLowerCase() === h)
+    ?? null;
+}
