@@ -101,6 +101,23 @@ function Editor() {
     setSaving(error || !ok ? "error" : "saved");
     if (!error && ok) setTimeout(() => setSaving((x) => (x === "saved" ? "" : x)), 2500);
   };
+  // Publicação no Instagram ao vivo: quando o agendador ou o botão mudam o post no banco,
+  // atualiza só os campos de publicação (não mexe no que está sendo editado).
+  useEffect(() => {
+    const LIVE = ["posted", "ig_media_id", "published_at", "publish_error", "ig_publish_state", "auto_publish", "publishing_at"] as const;
+    const ch = supabase.channel(`posts-${id}`)
+      .on("postgres_changes", { event: "UPDATE", schema: "public", table: "posts", filter: `delivery_id=eq.${id}` }, (msg) => {
+        const n = msg.new as Partial<Post> & { id: string };
+        setPosts((ps) => ps.map((x) => {
+          if (x.id !== n.id) return x;
+          const patch: Partial<Post> = {};
+          for (const k of LIVE) if (k in n) (patch as Record<string, unknown>)[k] = (n as Record<string, unknown>)[k];
+          return { ...x, ...patch };
+        }));
+      })
+      .subscribe();
+    return () => { supabase.removeChannel(ch); };
+  }, [id]);
   useEffect(() => {
     const warn = (e: BeforeUnloadEvent) => { if (Object.keys(pending.current).length) { e.preventDefault(); e.returnValue = ""; } };
     window.addEventListener("beforeunload", warn);
@@ -179,10 +196,11 @@ function Editor() {
     setPosts((ps) => ps.map((x) => (x.id === p.id ? { ...x, pins: [] } : x)));
   };
   const [publishingId, setPublishingId] = useState<string | null>(null);
+  const [publishPhase, setPublishPhase] = useState<"saving" | "sending" | null>(null);
   // Confere a cada 10 s (até ~6 min) se a publicação em andamento terminou.
   const watchPublish = async (pid: string) => {
-    for (let i = 0; i < 36; i++) {
-      await new Promise((r) => setTimeout(r, 10_000));
+    for (let i = 0; i < 90; i++) {
+      await new Promise((r) => setTimeout(r, 4_000));
       const { data: row } = await supabase.from("posts").select("posted,ig_media_id,published_at,publish_error,ig_publish_state,auto_publish").eq("id", pid).maybeSingle();
       if (!row) return;
       if (row.posted || row.publish_error || !row.ig_publish_state) {
@@ -192,15 +210,16 @@ function Editor() {
     }
   };
   const publishNow = async (p: Post) => {
-    setPublishingId(p.id);
+    setPublishingId(p.id); setPublishPhase("saving");
     // Salva o que estiver pendente. Se falhar, não publica pela metade.
     if (!(await flush())) {
       setPosts((ps) => ps.map((x) => (x.id === p.id ? { ...x, publish_error: "Não consegui salvar as alterações. Nada foi publicado. Tente de novo." } : x)));
-      setPublishingId(null);
+      setPublishingId(null); setPublishPhase(null);
       return;
     }
     // Legenda como está na tela agora (o servidor grava antes de publicar).
     const current = postsRef.current.find((x) => x.id === p.id) || p;
+    setPublishPhase("sending");
     try {
       const { data } = await supabase.auth.getSession();
       const jwt = data.session?.access_token;
@@ -226,7 +245,7 @@ function Editor() {
       const msg = e instanceof Error ? e.message : "Erro ao publicar.";
       setPosts((ps) => ps.map((x) => (x.id === p.id ? { ...x, publish_error: msg } : x)));
     } finally {
-      setPublishingId(null);
+      setPublishingId(null); setPublishPhase(null);
     }
   };
   const delDelivery = async () => { await supabase.from("deliveries").delete().eq("id", id); router.replace(`/clientes/${d!.client_id}`); };
@@ -316,7 +335,7 @@ function Editor() {
         {posts.length > 0 && <MiniCal posts={posts} />}
         <div className="mt-4 grid gap-3">
           {posts.map((p) => (
-            <PostRow key={p.id} p={p} handle={c.handle} publishing={publishingId === p.id}
+            <PostRow key={p.id} p={p} handle={c.handle} publishing={publishingId === p.id} phase={publishingId === p.id ? publishPhase : null}
               onPatch={patchPost} onDelete={delPost} onSwap={() => setSwapping(p)} onUnpin={() => unpin(p)} onPublish={() => publishNow(p)} />
           ))}
         </div>
@@ -334,7 +353,7 @@ function Editor() {
   );
 }
 
-function PostRow({ p, handle, publishing, onPatch, onDelete, onSwap, onUnpin, onPublish }: { p: Post; handle: string | null; publishing: boolean; onPatch: (id: string, patch: Partial<Post>) => void; onDelete: (id: string) => void; onSwap: () => void; onUnpin: () => void; onPublish: () => void }) {
+function PostRow({ p, handle, publishing, phase, onPatch, onDelete, onSwap, onUnpin, onPublish }: { p: Post; handle: string | null; publishing: boolean; phase: "saving" | "sending" | null; onPatch: (id: string, patch: Partial<Post>) => void; onDelete: (id: string) => void; onSwap: () => void; onUnpin: () => void; onPublish: () => void }) {
   const { date, time } = localParts(p.scheduled_at);
   const [open, setOpen] = useState(false);
   const [confirmPub, setConfirmPub] = useState(false);
@@ -356,7 +375,6 @@ function PostRow({ p, handle, publishing, onPatch, onDelete, onSwap, onUnpin, on
           {p.approval === "aprovado" && <span className="chip bg-ok/10 text-ok">✓ Aprovado pelo cliente</span>}
           {p.approval === "ajuste" && <span className="chip bg-bad/10 text-bad">Ajuste pedido</span>}
           {p.ig_media_id && <span className="chip bg-ok/10 text-ok">Publicado no IG ✓</span>}
-          {!p.ig_media_id && !p.posted && p.ig_publish_state && <span className="chip bg-accent/15 text-accent" title="A Meta está processando a mídia. O app termina sozinho em 1 ou 2 minutos.">Publicando no IG…</span>}
           {!p.ig_media_id && !p.posted && !p.ig_publish_state && p.auto_publish && p.scheduled_at && <span className="chip bg-accent/15 text-accent">Agendado no IG</span>}
           {date && <span className="text-xs text-mute">{WEEKDAYS[weekdayOf(date)]}</span>}
           <label className="ml-auto flex items-center gap-1.5 text-xs font-semibold text-mute"><input type="checkbox" checked={p.posted} onChange={(e) => {
@@ -367,12 +385,12 @@ function PostRow({ p, handle, publishing, onPatch, onDelete, onSwap, onUnpin, on
           }} /> Postado</label>
         </div>
         <div className="mt-2 grid gap-2 sm:grid-cols-[minmax(0,1fr)_150px_110px]">
-          <input aria-label="Tema" className="field" placeholder="Tema (ex.: El Niño)" value={p.title || ""} onChange={(e) => onPatch(p.id, { title: e.target.value })} />
+          <input aria-label="Tema" className="field" placeholder="Tema interno (não vai no post)" value={p.title || ""} onChange={(e) => onPatch(p.id, { title: e.target.value })} />
           <input aria-label="Data" type="date" className="field" value={date} onChange={(e) => onPatch(p.id, { scheduled_at: toIso(e.target.value, time), ...(e.target.value ? {} : { auto_publish: false }) })} />
           <input aria-label="Horário" type="time" className="field" value={time} disabled={!date} onChange={(e) => onPatch(p.id, { scheduled_at: toIso(date, e.target.value) })} />
         </div>
         <div className="mt-2 flex flex-wrap items-center gap-4 text-xs font-semibold">
-          <button className="text-mute hover:text-ink" onClick={() => setOpen(!open)}>{open ? "Fechar legenda" : p.caption ? "Editar legenda ✓" : "Adicionar legenda"}</button>
+          <button className={p.caption?.trim() || open ? "text-mute hover:text-ink" : "text-accent hover:underline"} onClick={() => setOpen(!open)}>{open ? "Fechar legenda" : p.caption?.trim() ? "Legenda do Instagram ✓" : "+ Legenda do Instagram"}</button>
           <button className="text-mute hover:text-ink" onClick={onSwap}>{p.kind === "reels" ? "Trocar vídeo ou capa" : "Trocar arte"}</button>
           {!!p.pins?.length && <button className="text-accent hover:underline" onClick={onUnpin} title="Na próxima leitura do Drive, volta a seguir o número do arquivo">Trocado à mão · desfazer</button>}
           {!p.posted && canPublish && igHandle && (
@@ -396,6 +414,7 @@ function PostRow({ p, handle, publishing, onPatch, onDelete, onSwap, onUnpin, on
           <DeleteButton label="Apagar post" className="inline-flex items-center gap-1 text-mute hover:text-bad" title={`Apagar ${KIND_LABEL[p.kind]} ${p.number}?`}
             detail="O post sai desta entrega e do link do cliente. O arquivo no Drive não é tocado. Se ler as pastas de novo, ele volta." onConfirm={() => onDelete(p.id)} />
         </div>
+        <PublishProgress p={p} phase={phase} />
         {p.publish_error && (
           <div className="mt-2 rounded-lg bg-bad/5 p-2 text-xs text-bad">
             <b>Erro ao publicar no Instagram:</b> {p.publish_error}
@@ -407,7 +426,8 @@ function PostRow({ p, handle, publishing, onPatch, onDelete, onSwap, onUnpin, on
             <button className="ml-2 text-xs font-semibold underline" onClick={() => onPatch(p.id, { approval: "pendente", approval_note: null })}>Marcar como corrigido</button>
           </div>
         )}
-        {open && <textarea aria-label="Legenda" className="field mt-2 min-h-24" value={p.caption || ""} onChange={(e) => onPatch(p.id, { caption: e.target.value })} />}
+        {open && <textarea aria-label="Legenda do Instagram" placeholder="Legenda que vai no post do Instagram" className="field mt-2 min-h-24" value={p.caption || ""} onChange={(e) => onPatch(p.id, { caption: e.target.value })} />}
+        {!open && p.caption?.trim() && <p className="mt-1 line-clamp-1 text-xs text-mute" title={p.caption}>Legenda: {p.caption}</p>}
       </div>
     </div>
   );
@@ -487,4 +507,52 @@ function MiniCal({ posts }: { posts: Post[] }) {
 
 export default function Page() {
   return <Shell><Editor /></Shell>;
+}
+
+// Barra de progresso da publicação. A Meta não informa porcentagem, só "processando" ou "pronto":
+// a barra mostra a etapa real e avança com o tempo enquanto a Meta processa.
+function PublishProgress({ p, phase }: { p: Post; phase: "saving" | "sending" | null }) {
+  const state = !p.posted ? p.ig_publish_state : null;
+  const active = !!phase || !!state;
+  const [now, setNow] = useState(() => Date.now());
+  const [done, setDone] = useState(false);
+  const wasActive = useRef(false);
+
+  useEffect(() => {
+    if (!active) return;
+    const t = setInterval(() => setNow(Date.now()), 500);
+    return () => clearInterval(t);
+  }, [active]);
+  useEffect(() => {
+    if (active) { wasActive.current = true; return; }
+    if (wasActive.current && p.ig_media_id) {
+      wasActive.current = false;
+      setDone(true);
+      const t = setTimeout(() => setDone(false), 5000);
+      return () => clearTimeout(t);
+    }
+    wasActive.current = false;
+  }, [active, p.ig_media_id]);
+
+  if (!active && !done) return null;
+
+  let pct = 100, label = "Publicado no Instagram ✓";
+  if (!done) {
+    const secs = state ? Math.max(0, (now - new Date(state.startedAt).getTime()) / 1000) : 0;
+    if (state?.stage === "children") { pct = 25 + 20 * Math.min(1, secs / 60); label = "Meta processando as imagens do carrossel…"; }
+    else if (state) { pct = 50 + 45 * (1 - Math.exp(-secs / 45)); label = `Meta processando a mídia… ${p.kind === "reels" ? "(Reels costuma levar 1 a 2 min)" : ""}`; }
+    else if (phase === "sending") { pct = 15; label = "Enviando para a Meta…"; }
+    else { pct = 5; label = "Salvando…"; }
+  }
+  return (
+    <div className="mt-3" role="progressbar" aria-valuenow={Math.round(pct)} aria-valuemin={0} aria-valuemax={100} aria-label="Publicação no Instagram">
+      <div className="flex items-center justify-between text-xs font-semibold">
+        <span className={done ? "text-ok" : "text-accent"}>{label}</span>
+        <span className="text-mute">{Math.round(pct)}%</span>
+      </div>
+      <div className="mt-1 h-1.5 overflow-hidden rounded-full bg-line">
+        <div className={`h-full rounded-full transition-[width] duration-500 ${done ? "bg-ok" : "bg-accent"}`} style={{ width: `${pct}%` }} />
+      </div>
+    </div>
+  );
 }
