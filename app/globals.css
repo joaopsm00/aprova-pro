@@ -1,0 +1,38 @@
+@import "tailwindcss";
+
+@theme {
+  --font-sans: "Archivo", ui-sans-serif, system-ui, sans-serif;
+  --font-display: "Archivo", ui-sans-serif, system-ui, sans-serif;
+  --color-ink: #151515;
+  --color-mute: #6b6a67;
+  --color-line: #e4e2de;
+  --color-paper: #f5f4f1;
+  --color-accent: #ff7a00;
+  --color-accent2: #e06500;
+  --color-card: #ffffff;
+  --color-pri: #151515;
+  --color-pri-fg: #ffffff;
+  --color-ok: #1f8a4c;
+  --color-warn: #c77a00;
+  --color-bad: #d32f2f;
+}
+
+html { background: var(--color-paper); color: var(--color-ink); }
+/* Painel da equipe: identidade RECPRO (escuro + laranja) */
+.app-dark {
+  color-scheme: dark;
+  --color-ink: #f4f4f5; --color-mute: #a1a1aa; --color-line: #303030; --color-paper: #151515;
+  --color-card: #1d1d1d; --color-pri: #ff7a00; --color-pri-fg: #000000;
+  --color-ok: #3ddc84; --color-warn: #ffb020; --color-bad: #ff5a4f;
+  background: #090909; color: var(--color-ink); min-height: 100vh;
+}
+body { font-family: var(--font-sans); -webkit-font-smoothing: antialiased; }
+
+@layer components {
+  .field { @apply w-full rounded-lg border border-line bg-card px-3 py-2 text-[15px] outline-none focus:border-ink focus:ring-2 focus:ring-ink/10; }
+  .label { @apply mb-1 block text-[13px] font-medium text-mute; }
+  .btn { @apply inline-flex min-h-10 items-center justify-center gap-2 rounded-lg border border-line bg-card px-4 text-sm font-semibold transition hover:border-ink disabled:opacity-50; }
+  .btn-pri { @apply inline-flex min-h-10 items-center justify-center gap-2 rounded-lg bg-pri px-4 text-sm font-semibold text-pri-fg transition hover:brightness-110 disabled:opacity-50; }
+  .card { @apply rounded-xl border border-line bg-card; }
+  .chip { @apply inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-semibold; }
+}

@@ -1,0 +1,341 @@
+"use client";
+import Link from "next/link";
+import { useParams, useRouter } from "next/navigation";
+import { useEffect, useMemo, useRef, useState } from "react";
+import Shell, { eventText } from "@/components/Shell";
+import DeleteButton from "@/components/Confirm";
+import ImportCronograma from "@/components/ImportCronograma";
+import { supabase, type Client, type Delivery, type Folders, type Kind, type Post } from "@/lib/supabase";
+import { KIND_LABEL, coverOf, folderId, folderUrl, plan, thumb, viewUrl, type Entry } from "@/lib/drive";
+import { WEEKDAYS, weekdayOf, addDays, dayKey, ddmm, fmtDate, localParts, mondayOf, relTime, toIso } from "@/lib/dates";
+
+const KIND_ORDER: Record<Kind, number> = { reels: 0, carrossel: 1, estatico: 2 };
+const sortPosts = (a: Post, b: Post) =>
+  (a.scheduled_at || "9").localeCompare(b.scheduled_at || "9") || KIND_ORDER[a.kind] - KIND_ORDER[b.kind] || a.number - b.number;
+
+async function listFolder(id: string): Promise<Entry[]> {
+  const r = await fetch(`/api/drive?id=${encodeURIComponent(id)}`);
+  const j = await r.json();
+  if (!r.ok) throw new Error(j.error || "Erro ao ler pasta");
+  return j.files;
+}
+
+function Editor() {
+  const { id } = useParams<{ id: string }>();
+  const router = useRouter();
+  const [d, setD] = useState<Delivery | null>(null);
+  const [c, setC] = useState<Client | null>(null);
+  const [posts, setPosts] = useState<Post[]>([]);
+  const [folders, setFolders] = useState<Folders>({});
+  const [sync, setSync] = useState<{ busy: boolean; msg: string; notes: string[]; err?: boolean }>({ busy: false, msg: "", notes: [] });
+  const [copied, setCopied] = useState(false);
+  const [adding, setAdding] = useState(false);
+  const [agencyRem, setAgencyRem] = useState("");
+  const [events, setEvents] = useState<{ id: string; kind: string; name: string | null; detail: string | null; created_at: string }[]>([]);
+  const pending = useRef<Record<string, Partial<Post>>>({});
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const [dirty, setDirty] = useState(false);
+  const [saving, setSaving] = useState<"" | "saving" | "saved" | "error">("");
+
+  useEffect(() => {
+    (async () => {
+      const { data: del } = await supabase.from("deliveries").select("*").eq("id", id).single();
+      if (!del) return;
+      const { data: ev } = await supabase.from("client_events").select("id,kind,name,detail,created_at").eq("delivery_id", id).order("created_at", { ascending: false }).limit(20);
+      setEvents(ev || []);
+      const [cl, ps, ag] = await Promise.all([
+        supabase.from("clients").select("*").eq("id", del.client_id).single(),
+        supabase.from("posts").select("*").eq("delivery_id", id),
+        supabase.from("agency").select("reminders").single(),
+      ]);
+      setD(del as Delivery); setFolders((del as Delivery).folders || {});
+      setC(cl.data as Client); setPosts(((ps.data as Post[]) || []).sort(sortPosts));
+      setAgencyRem(ag.data?.reminders || "");
+    })();
+  }, [id]);
+
+  const saveDelivery = async (patch: Partial<Delivery>) => {
+    setD((x) => (x ? { ...x, ...patch } : x));
+    await supabase.from("deliveries").update({ ...patch, updated_at: new Date().toISOString() }).eq("id", id);
+  };
+
+  // Junta todas as mudanças pendentes e grava; salva sozinho após 1,5 s ou no botão Salvar
+  const flush = async () => {
+    if (timer.current) { clearTimeout(timer.current); timer.current = null; }
+    const batch = pending.current;
+    pending.current = {};
+    const ids = Object.keys(batch);
+    if (!ids.length) { setDirty(false); return true; }
+    setSaving("saving");
+    const res = await Promise.all(ids.map((pid) => supabase.from("posts").update(batch[pid]).eq("id", pid)));
+    const failed = ids.filter((_, i) => res[i].error);
+    if (failed.length) {
+      failed.forEach((pid) => { pending.current[pid] = { ...batch[pid], ...(pending.current[pid] || {}) }; });
+      setSaving("error"); setDirty(true); return false;
+    }
+    setDirty(Object.keys(pending.current).length > 0);
+    setSaving("saved"); setTimeout(() => setSaving((x) => (x === "saved" ? "" : x)), 2500);
+    return true;
+  };
+  const patchPost = (pid: string, patch: Partial<Post>) => {
+    const resort = "scheduled_at" in patch;
+    setPosts((ps) => {
+      const next = ps.map((p) => (p.id === pid ? { ...p, ...patch } : p));
+      return resort ? next.sort(sortPosts) : next;
+    });
+    // ao mudar a data o card muda de lugar: rola até ele para não perder de vista
+    if (resort) requestAnimationFrame(() => document.getElementById(`post-${pid}`)?.scrollIntoView({ behavior: "smooth", block: "center" }));
+    pending.current[pid] = { ...(pending.current[pid] || {}), ...patch };
+    setDirty(true); setSaving("");
+    if (timer.current) clearTimeout(timer.current);
+    timer.current = setTimeout(flush, 1500);
+  };
+  const saveAll = async () => {
+    if (!d) return;
+    setSaving("saving");
+    const { error } = await supabase.from("deliveries").update({ title: d.title, reminders: d.reminders || null, folders, updated_at: new Date().toISOString() }).eq("id", id);
+    const ok = await flush();
+    setSaving(error || !ok ? "error" : "saved");
+    if (!error && ok) setTimeout(() => setSaving((x) => (x === "saved" ? "" : x)), 2500);
+  };
+  useEffect(() => {
+    const warn = (e: BeforeUnloadEvent) => { if (Object.keys(pending.current).length) { e.preventDefault(); e.returnValue = ""; } };
+    window.addEventListener("beforeunload", warn);
+    return () => window.removeEventListener("beforeunload", warn);
+  }, []);
+
+  const readDrive = async () => {
+    const ids = { videos: folderId(folders.videos), capas: folderId(folders.capas), conteudos: folderId(folders.conteudos) };
+    if (!ids.videos && !ids.capas && !ids.conteudos) { setSync({ busy: false, msg: "Cole pelo menos um link de pasta.", notes: [], err: true }); return; }
+    setSync({ busy: true, msg: "Lendo pastas no Drive…", notes: [] });
+    await flush();
+    await saveDelivery({ folders });
+    try {
+      const [v, cp, ct] = await Promise.all([
+        ids.videos ? listFolder(ids.videos) : [],
+        ids.capas ? listFolder(ids.capas) : [],
+        ids.conteudos ? listFolder(ids.conteudos) : [],
+      ]);
+      const subs: Record<string, Entry[]> = {};
+      const folderEntries = ct.filter((e) => e.folder);
+      for (const f of folderEntries) {
+        setSync((s) => ({ ...s, msg: `Lendo carrossel "${f.name}"…` }));
+        subs[f.id] = await listFolder(f.id);
+      }
+      const { posts: planned, notes } = plan(v, cp, ct, subs);
+      if (!planned.length) { setSync({ busy: false, msg: "Não achei vídeos nem imagens nessas pastas. Confira se os links estão certos e compartilhados.", notes, err: true }); return; }
+      const rows = planned.map((p) => ({ ...p, delivery_id: id, client_id: d!.client_id }));
+      const { error } = await supabase.from("posts").upsert(rows, { onConflict: "delivery_id,kind,number" });
+      if (error) throw new Error("Erro ao salvar no banco.");
+      const { data: ps } = await supabase.from("posts").select("*").eq("delivery_id", id);
+      const all = (ps as Post[]) || [];
+      const missing = all.filter((p) => !planned.some((q) => q.kind === p.kind && q.number === p.number) && (p.video_id || p.media.length));
+      missing.forEach((p) => notes.push(`${KIND_LABEL[p.kind]} ${p.number} sumiu das pastas: o post ficou, com os arquivos antigos.`));
+      setPosts(all.sort(sortPosts));
+      const n = (k: Kind) => planned.filter((p) => p.kind === k).length;
+      setSync({ busy: false, msg: `Pronto: ${n("reels")} reels, ${n("carrossel")} carrosséis e ${n("estatico")} estáticos.`, notes });
+    } catch (e) {
+      setSync({ busy: false, msg: e instanceof Error ? e.message : "Erro ao ler o Drive.", notes: [], err: true });
+    }
+  };
+
+  const link = typeof window !== "undefined" && d ? `${window.location.origin}/p/${d.public_token}` : "";
+  const send = async () => {
+    await saveAll();
+    if (d?.status === "rascunho") await saveDelivery({ status: "enviado", sent_at: new Date().toISOString() });
+    try { await navigator.clipboard.writeText(link); setCopied(true); setTimeout(() => setCopied(false), 2500); } catch {}
+  };
+
+  const addPost = async (kind: Kind) => {
+    const n = Math.max(0, ...posts.filter((p) => p.kind === kind).map((p) => p.number)) + 1;
+    const { data } = await supabase.from("posts").insert({ delivery_id: id, client_id: d!.client_id, kind, number: n }).select("*").single();
+    if (data) setPosts((ps) => [...ps, data as Post].sort(sortPosts));
+    setAdding(false);
+  };
+  const delPost = async (pid: string) => {
+    delete pending.current[pid];
+    setPosts((ps) => ps.filter((p) => p.id !== pid));
+    await supabase.from("posts").delete().eq("id", pid);
+  };
+  const delDelivery = async () => { await supabase.from("deliveries").delete().eq("id", id); router.replace(`/clientes/${d!.client_id}`); };
+
+  const unscheduled = posts.filter((p) => !p.scheduled_at).length;
+
+  if (!d || !c) return <p className="text-mute">Carregando…</p>;
+  return (
+    <>
+      <Link href={`/clientes/${c.id}`} className="text-sm font-semibold text-mute hover:text-ink">← {c.name}</Link>
+      <div className="mt-3 flex flex-wrap items-center gap-3">
+        <input aria-label="Título da entrega" className="min-w-0 flex-1 bg-transparent text-[34px] font-extrabold tracking-tight outline-none focus:underline" value={d.title}
+          onChange={(e) => setD({ ...d, title: e.target.value })} onBlur={(e) => saveDelivery({ title: e.target.value })} />
+        <select aria-label="Situação" className="field w-auto" value={d.status} onChange={(e) => saveDelivery({ status: e.target.value as Delivery["status"] })}>
+          <option value="rascunho">Rascunho</option><option value="enviado">Enviado</option><option value="aprovado">Aprovado</option>
+        </select>
+        <DeleteButton title={`Apagar a entrega ${d.title}?`} detail="Apaga a entrega e os posts dela. O link enviado ao cliente para de funcionar. Os arquivos no Drive não são tocados." onConfirm={delDelivery} />
+        <button className="btn" onClick={saveAll} disabled={saving === "saving"}>{saving === "saving" ? "Salvando…" : "Salvar"}</button>
+        <a className="btn" href={`/p/${d.public_token}`} target="_blank" rel="noopener" onClick={() => { flush(); }}>Ver como o cliente</a>
+        <button className="btn-pri" onClick={send}>{copied ? "Link copiado ✓" : d.status === "rascunho" ? "Enviar e copiar link" : "Copiar link do cliente"}</button>
+      </div>
+      <p className={`mt-1 text-sm font-semibold ${saving === "error" ? "text-bad" : dirty ? "text-warn" : "text-ok"}`} aria-live="polite">
+        {saving === "error" ? "Não consegui salvar. Confira a internet e clique em Salvar de novo." : saving === "saving" ? "Salvando…" : dirty ? "Alterações não salvas" : saving === "saved" ? "Tudo salvo ✓" : "Tudo salvo"}
+      </p>
+      {d.status !== "rascunho" && <p className="mt-2 break-all text-sm text-mute">Link do cliente: <a className="font-semibold text-ink underline" href={link} target="_blank" rel="noopener">{link}</a></p>}
+
+      {events.length > 0 && (
+        <details className="card mt-4 p-4">
+          <summary className="cursor-pointer text-sm">
+            <b>Atividade do cliente:</b> {eventText(events[0].kind, events[0].name, "", "", events[0].detail).text.toLowerCase()} · {relTime(events[0].created_at)}
+            <span className="ml-2 text-mute">({events.filter((e) => e.kind === "view").length} acesso{events.filter((e) => e.kind === "view").length === 1 ? "" : "s"})</span>
+          </summary>
+          <ul className="mt-3 grid gap-1.5 text-sm">
+            {events.map((e) => (
+              <li key={e.id} className="flex gap-3"><span className="w-24 shrink-0 text-mute">{relTime(e.created_at)}</span><span>{eventText(e.kind, e.name, "", "", e.detail).text}{e.detail && e.kind === "adjust" ? ` · ${e.detail}` : ""}</span></li>
+            ))}
+          </ul>
+        </details>
+      )}
+
+      {/* 1. Pastas */}
+      <section className="card mt-6 p-5">
+        <h2 className="text-lg font-bold">1. Pastas do Drive</h2>
+        <p className="text-sm text-mute">Cole os links. Vídeos e capas casam pelo número (1.mp4 + 1.png = REELS 1). Em Conteúdos, imagem solta vira estático e subpasta vira carrossel.</p>
+        <div className="mt-4 grid gap-3 md:grid-cols-3">
+          {(["videos", "capas", "conteudos"] as const).map((k) => {
+            const fid = folderId(folders[k]);
+            return (
+              <div key={k}>
+                <label className="label" htmlFor={`f-${k}`}>{{ videos: "Vídeos (reels)", capas: "Capas dos reels", conteudos: "Conteúdos (estáticos e carrosséis)" }[k]}</label>
+                <input id={`f-${k}`} className="field" placeholder="https://drive.google.com/drive/folders/…" value={folders[k] || ""} onChange={(e) => setFolders({ ...folders, [k]: e.target.value })} />
+                {folders[k] && !fid && <p className="mt-1 text-xs text-bad">Esse não parece um link de pasta.</p>}
+                {fid && <a className="mt-1 inline-block text-xs font-semibold text-mute underline" href={folderUrl(fid)} target="_blank" rel="noopener">Abrir pasta</a>}
+              </div>
+            );
+          })}
+        </div>
+        <div className="mt-4 flex flex-wrap items-center gap-3">
+          <button className="btn-pri" onClick={readDrive} disabled={sync.busy}>{sync.busy ? "Lendo…" : posts.length ? "Atualizar do Drive" : "Ler pastas e montar posts"}</button>
+          {sync.msg && <span className={`text-sm ${sync.err ? "text-bad" : "text-ink"}`}>{sync.msg}</span>}
+        </div>
+        {sync.notes.length > 0 && (
+          <ul className="mt-3 list-disc space-y-0.5 pl-5 text-sm text-warn">{sync.notes.map((n, i) => <li key={i}>{n}</li>)}</ul>
+        )}
+        {posts.length > 0 && <p className="mt-3 text-xs text-mute">Atualizar não apaga datas, títulos nem legendas: só troca os arquivos.</p>}
+      </section>
+
+      <ImportCronograma deliveryId={id} clientId={c.id} title={d.title} posts={posts} beforeApply={flush}
+        onDone={async () => { const { data: ps } = await supabase.from("posts").select("*").eq("delivery_id", id); setPosts(((ps as Post[]) || []).sort(sortPosts)); }} />
+
+      {/* 2. Posts */}
+      <section className="mt-8">
+        <div className="flex flex-wrap items-end justify-between gap-3">
+          <div>
+            <h2 className="text-lg font-bold">2. Datas e horários</h2>
+            <p className="text-sm text-mute">{posts.length} posts{unscheduled ? <> · <b className="text-warn">{unscheduled} sem data</b></> : posts.length ? " · todos com data" : ""}</p>
+          </div>
+          <div className="relative">
+            <button className="btn" onClick={() => setAdding(!adding)}>+ Post sem arquivo</button>
+            {adding && (
+              <div className="card absolute right-0 z-10 mt-1 grid w-48 p-1 shadow-lg">
+                {(["reels", "carrossel", "estatico"] as Kind[]).map((k) => <button key={k} className="rounded-md px-3 py-2 text-left text-sm font-semibold hover:bg-paper" onClick={() => addPost(k)}>{KIND_LABEL[k]}</button>)}
+              </div>
+            )}
+          </div>
+        </div>
+        {posts.length > 0 && <MiniCal posts={posts} />}
+        <div className="mt-4 grid gap-3">
+          {posts.map((p) => <PostRow key={p.id} p={p} onPatch={patchPost} onDelete={delPost} />)}
+        </div>
+      </section>
+
+      {/* 3. Lembretes */}
+      <section className="card mt-8 p-5">
+        <h2 className="text-lg font-bold">3. Lembretes para o cliente</h2>
+        <textarea aria-label="Lembretes" className="field mt-3 min-h-28" placeholder={agencyRem} value={d.reminders ?? ""} onChange={(e) => setD({ ...d, reminders: e.target.value })} onBlur={(e) => saveDelivery({ reminders: e.target.value || null })} />
+        <p className="mt-1 text-xs text-mute">Em branco, usa o texto padrão da agência (Equipe e marca).</p>
+      </section>
+
+    </>
+  );
+}
+
+function PostRow({ p, onPatch, onDelete }: { p: Post; onPatch: (id: string, patch: Partial<Post>) => void; onDelete: (id: string) => void }) {
+  const { date, time } = localParts(p.scheduled_at);
+  const [open, setOpen] = useState(false);
+  const cv = coverOf(p);
+  const warn = p.kind === "reels" && !p.video_id ? "sem vídeo" : p.kind === "reels" && !p.cover_id ? "sem capa" : p.kind !== "reels" && !p.media.length ? "sem arquivo" : "";
+  const fileLink = p.video_id ? viewUrl(p.video_id) : p.folder_id ? folderUrl(p.folder_id) : p.media[0] ? viewUrl(p.media[0].id) : null;
+  return (
+    <div id={`post-${p.id}`} className="card grid grid-cols-[auto_minmax(0,1fr)] gap-4 p-3 sm:p-4">
+      <a href={fileLink || undefined} target="_blank" rel="noopener" className="relative block h-[107px] w-20 overflow-hidden rounded-md bg-line">
+        {cv && <img src={thumb(cv, 240)} alt="" className="size-full object-cover" referrerPolicy="no-referrer" loading="lazy" />}
+        {p.kind === "carrossel" && p.media.length > 1 && <span className="absolute right-1 top-1 rounded bg-black/60 px-1 text-[11px] font-bold text-white">{p.media.length}</span>}
+      </a>
+      <div className="min-w-0">
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="text-sm font-extrabold">{KIND_LABEL[p.kind]} {p.number}</span>
+          {warn && <span className="chip bg-warn/10 text-warn">{warn}</span>}
+          {p.approval === "aprovado" && <span className="chip bg-ok/10 text-ok">✓ Aprovado pelo cliente</span>}
+          {p.approval === "ajuste" && <span className="chip bg-bad/10 text-bad">Ajuste pedido</span>}
+          {date && <span className="text-xs text-mute">{WEEKDAYS[weekdayOf(date)]}</span>}
+          <label className="ml-auto flex items-center gap-1.5 text-xs font-semibold text-mute"><input type="checkbox" checked={p.posted} onChange={(e) => onPatch(p.id, { posted: e.target.checked })} /> Postado</label>
+        </div>
+        <div className="mt-2 grid gap-2 sm:grid-cols-[minmax(0,1fr)_150px_110px]">
+          <input aria-label="Tema" className="field" placeholder="Tema (ex.: El Niño)" value={p.title || ""} onChange={(e) => onPatch(p.id, { title: e.target.value })} />
+          <input aria-label="Data" type="date" className="field" value={date} onChange={(e) => onPatch(p.id, { scheduled_at: toIso(e.target.value, time) })} />
+          <input aria-label="Horário" type="time" className="field" value={time} disabled={!date} onChange={(e) => onPatch(p.id, { scheduled_at: toIso(date, e.target.value) })} />
+        </div>
+        <div className="mt-2 flex flex-wrap gap-4 text-xs font-semibold">
+          <button className="text-mute hover:text-ink" onClick={() => setOpen(!open)}>{open ? "Fechar legenda" : p.caption ? "Editar legenda ✓" : "Adicionar legenda"}</button>
+          <DeleteButton label="Apagar post" className="inline-flex items-center gap-1 text-mute hover:text-bad" title={`Apagar ${KIND_LABEL[p.kind]} ${p.number}?`}
+            detail="O post sai desta entrega e do link do cliente. O arquivo no Drive não é tocado. Se ler as pastas de novo, ele volta." onConfirm={() => onDelete(p.id)} />
+        </div>
+        {p.approval === "ajuste" && (
+          <div className="mt-2 rounded-lg bg-bad/5 p-2 text-sm">
+            <b>Cliente pediu:</b> {p.approval_note || "(sem comentário)"}
+            <button className="ml-2 text-xs font-semibold underline" onClick={() => onPatch(p.id, { approval: "pendente", approval_note: null })}>Marcar como corrigido</button>
+          </div>
+        )}
+        {open && <textarea aria-label="Legenda" className="field mt-2 min-h-24" value={p.caption || ""} onChange={(e) => onPatch(p.id, { caption: e.target.value })} />}
+      </div>
+    </div>
+  );
+}
+
+function MiniCal({ posts }: { posts: Post[] }) {
+  const dated = posts.filter((p) => p.scheduled_at);
+  const weeks = useMemo(() => {
+    if (!dated.length) return [];
+    const keys = dated.map((p) => dayKey(p.scheduled_at!)).sort();
+    const out: string[] = [];
+    for (let w = mondayOf(keys[0]); w <= keys[keys.length - 1]; w = addDays(w, 7)) out.push(w);
+    return out;
+  }, [dated]);
+  if (!weeks.length) return <p className="card mt-4 p-4 text-sm text-mute">Dê data aos posts abaixo e o calendário aparece aqui.</p>;
+  const byDay: Record<string, Post[]> = {};
+  dated.forEach((p) => { (byDay[dayKey(p.scheduled_at!)] ||= []).push(p); });
+  const go = (pid: string) => document.getElementById(`post-${pid}`)?.scrollIntoView({ behavior: "smooth", block: "center" });
+  return (
+    <div className="card mt-4 overflow-x-auto p-3">
+      <div className="grid min-w-[640px] grid-cols-7 gap-1 text-xs">
+        {["Seg", "Ter", "Qua", "Qui", "Sex", "Sáb", "Dom"].map((w) => <div key={w} className="px-1 pb-1 font-semibold text-mute">{w}</div>)}
+        {weeks.flatMap((w) => Array.from({ length: 7 }, (_, i) => {
+          const k = addDays(w, i);
+          return (
+            <div key={k} className="min-h-16 rounded-md bg-paper p-1">
+              <div className="text-[11px] text-mute">{ddmm(k)}</div>
+              {(byDay[k] || []).map((p) => (
+                <button key={p.id} onClick={() => go(p.id)} className="mt-0.5 block w-full truncate rounded bg-accent px-1 py-0.5 text-left text-[11px] font-semibold text-black">
+                  {fmtDate(p.scheduled_at, true).slice(-5)} {KIND_LABEL[p.kind][0]}{p.number}
+                </button>
+              ))}
+            </div>
+          );
+        }))}
+      </div>
+    </div>
+  );
+}
+
+export default function Page() {
+  return <Shell><Editor /></Shell>;
+}

@@ -1,0 +1,101 @@
+"use client";
+import { useEffect, useState } from "react";
+import Shell from "@/components/Shell";
+import { supabase, type Agency } from "@/lib/supabase";
+import { thumb } from "@/lib/drive";
+
+type Member = { user_id: string; email: string; role: string };
+
+const fileId = (s: string) => /\/d\/([\w-]{10,})/.exec(s)?.[1] || /[?&]id=([\w-]{10,})/.exec(s)?.[1] || null;
+
+function Team() {
+  const [ag, setAg] = useState<Agency | null>(null);
+  const [members, setMembers] = useState<Member[]>([]);
+  const [invites, setInvites] = useState<string[]>([]);
+  const [email, setEmail] = useState("");
+  const [me, setMe] = useState("");
+  const [saved, setSaved] = useState(false);
+
+  const load = async () => {
+    const [a, m, i, u] = await Promise.all([
+      supabase.from("agency").select("*").single(),
+      supabase.from("members").select("user_id,email,role").order("created_at"),
+      supabase.from("invites").select("email").order("created_at"),
+      supabase.auth.getUser(),
+    ]);
+    setAg(a.data as Agency); setMembers((m.data as Member[]) || []); setInvites(((i.data as { email: string }[]) || []).map((x) => x.email));
+    setMe(u.data.user?.id || "");
+  };
+  useEffect(() => { load(); }, []);
+
+  const saveAg = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!ag) return;
+    const raw = ag.logo_url?.trim() || "";
+    const id = fileId(raw);
+    const logo = id ? thumb(id, 1000) : raw || null;
+    await supabase.from("agency").update({ name: ag.name, accent: ag.accent, reminders: ag.reminders, logo_url: logo }).eq("id", 1);
+    setAg({ ...ag, logo_url: logo });
+    setSaved(true); setTimeout(() => setSaved(false), 2000);
+  };
+  const invite = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const em = email.trim().toLowerCase();
+    if (!em) return;
+    await supabase.from("invites").upsert({ email: em });
+    setEmail(""); load();
+  };
+  const uninvite = async (em: string) => { await supabase.from("invites").delete().eq("email", em); load(); };
+  const remove = async (uid: string) => { await supabase.from("members").delete().eq("user_id", uid); load(); };
+  const isOwner = members.find((m) => m.user_id === me)?.role === "owner";
+  const origin = typeof window !== "undefined" ? window.location.origin : "";
+
+  if (!ag) return <p className="text-mute">Carregando…</p>;
+  return (
+    <div className="grid gap-8 lg:grid-cols-2">
+      <form className="card p-6" onSubmit={saveAg}>
+        <h1 className="text-2xl font-extrabold tracking-tight">Marca da agência</h1>
+        <p className="text-sm text-mute">Aparece na apresentação que o cliente recebe.</p>
+        <label className="label mt-5" htmlFor="an">Nome</label>
+        <input id="an" className="field" value={ag.name} onChange={(e) => setAg({ ...ag, name: e.target.value })} />
+        <label className="label mt-4" htmlFor="al">Logo (link de uma imagem no Drive, fundo transparente)</label>
+        <input id="al" className="field" value={ag.logo_url || ""} placeholder="https://drive.google.com/file/d/…" onChange={(e) => setAg({ ...ag, logo_url: e.target.value })} />
+        {ag.logo_url && <div className="mt-3 inline-block rounded-lg bg-black p-4"><img src={ag.logo_url} alt="Logo" className="h-12 w-auto" referrerPolicy="no-referrer" /></div>}
+        <label className="label mt-4" htmlFor="ac">Cor de destaque</label>
+        <input id="ac" type="color" className="h-[42px] w-16 rounded-lg border border-line bg-card p-1" value={ag.accent} onChange={(e) => setAg({ ...ag, accent: e.target.value })} />
+        <label className="label mt-4" htmlFor="ar">Lembretes padrão</label>
+        <textarea id="ar" className="field min-h-32" value={ag.reminders} onChange={(e) => setAg({ ...ag, reminders: e.target.value })} />
+        <button className="btn-pri mt-5">{saved ? "Salvo ✓" : "Salvar"}</button>
+      </form>
+
+      <section className="card p-6">
+        <h2 className="text-2xl font-extrabold tracking-tight">Equipe</h2>
+        <p className="text-sm text-mute">Convide pelo e-mail. A pessoa entra em <b className="text-ink">{origin}/login</b>, clica em “Primeiro acesso” e cria a senha.</p>
+        <ul className="mt-4 divide-y divide-line">
+          {members.map((m) => (
+            <li key={m.user_id} className="flex items-center gap-3 py-2.5">
+              <span className="min-w-0 flex-1 truncate">{m.email}</span>
+              <span className="chip bg-ink/5">{m.role === "owner" ? "Dono" : "Equipe"}</span>
+              {isOwner && m.user_id !== me && <button className="text-sm font-semibold text-bad" onClick={() => remove(m.user_id)}>Remover</button>}
+            </li>
+          ))}
+          {invites.map((em) => (
+            <li key={em} className="flex items-center gap-3 py-2.5 text-mute">
+              <span className="min-w-0 flex-1 truncate">{em}</span>
+              <span className="chip bg-warn/10 text-warn">Convidado</span>
+              <button className="text-sm font-semibold hover:text-bad" onClick={() => uninvite(em)}>Cancelar</button>
+            </li>
+          ))}
+        </ul>
+        <form className="mt-4 flex gap-2" onSubmit={invite}>
+          <input className="field" type="email" placeholder="email@da-social-media.com" value={email} onChange={(e) => setEmail(e.target.value)} aria-label="E-mail para convidar" />
+          <button className="btn-pri shrink-0">Convidar</button>
+        </form>
+      </section>
+    </div>
+  );
+}
+
+export default function Page() {
+  return <Shell><Team /></Shell>;
+}

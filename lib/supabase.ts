@@ -1,0 +1,64 @@
+import { createClient } from "@supabase/supabase-js";
+
+// Chaves publicáveis (feitas para ficar no navegador); a proteção dos dados é o RLS do banco.
+const url = process.env.NEXT_PUBLIC_SUPABASE_URL || "https://mabncfdhybsoncqytpzv.supabase.co";
+const key = process.env.NEXT_PUBLIC_SUPABASE_KEY || "sb_publishable_sADGJ7FaR7IyrvmNpx641w_rAVb_Fca";
+
+export const supabase = createClient(url, key);
+
+export type Kind = "reels" | "estatico" | "carrossel";
+
+export type Client = {
+  id: string;
+  name: string;
+  handle: string | null;
+  color: string;
+  avatar_url: string | null;
+  notes: string | null;
+  archived: boolean;
+};
+
+export type Overview = Client & {
+  last_post_at: string | null;
+  next_post_at: string | null;
+  planned_until: string | null;
+  drafts: number;
+};
+
+export type Media = { id: string; name: string };
+
+export type Post = {
+  id: string;
+  delivery_id: string;
+  client_id: string;
+  kind: Kind;
+  number: number;
+  title: string | null;
+  caption: string | null;
+  scheduled_at: string | null;
+  video_id: string | null;
+  cover_id: string | null;
+  media: Media[];
+  folder_id: string | null;
+  posted: boolean;
+  approval: "pendente" | "aprovado" | "ajuste";
+  approval_note: string | null;
+};
+
+export type Folders = { videos?: string; capas?: string; conteudos?: string };
+
+export type Delivery = {
+  id: string;
+  client_id: string;
+  title: string;
+  folders: Folders;
+  public_token: string;
+  status: "rascunho" | "enviado" | "aprovado";
+  reminders: string | null;
+  created_at: string;
+  sent_at: string | null;
+  approved_at?: string | null;
+  approved_by?: string | null;
+};
+
+export type Agency = { name: string; logo_url: string | null; accent: string; reminders: string };
