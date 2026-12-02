@@ -1,6 +1,8 @@
 import { generateText, Output } from "ai";
 import { z } from "zod";
 import { createClient } from "@supabase/supabase-js";
+import { extractText, getDocumentProxy } from "unpdf";
+import { parseCronograma } from "@/lib/cronograma";
 
 export const maxDuration = 120;
 
@@ -43,6 +45,16 @@ export async function POST(req: Request) {
       return Response.json({ error: "Não consegui abrir o Doc. No Google Docs, clique em Compartilhar → “Qualquer pessoa com o link” (Leitor) e tente de novo." }, { status: 400 });
     text = t.slice(0, 60000);
   }
+  if (body.pdf) {
+    try {
+      const pdf = await getDocumentProxy(new Uint8Array(Buffer.from(body.pdf, "base64")));
+      text = (await extractText(pdf, { mergePages: true })).text.slice(0, 60000);
+    } catch { text = ""; }
+  }
+  // 1º: o formato da equipe (SEMANA / REELS - tema / Legenda:) é lido direto, sem IA
+  const own = parseCronograma(text);
+  if (own.length) return Response.json({ source: "padrao", posts: own.map((p) => ({ ...p, date: null, time: null })) });
+
   if (!text.trim() && !body.pdf) return Response.json({ error: "Cole o texto, o link do Doc ou envie o PDF." }, { status: 400 });
 
   const today = new Date().toISOString().slice(0, 10);
@@ -63,12 +75,12 @@ Regras:
       system: instructions,
       messages: [{
         role: "user",
-        content: body.pdf
+        content: body.pdf && text.trim().length < 50
           ? [{ type: "text", text: "Cronograma em PDF:" }, { type: "file", mediaType: "application/pdf", data: body.pdf }]
           : [{ type: "text", text: `Cronograma:\n\n${text}` }],
       }],
     });
-    return Response.json({ posts: output.posts });
+    return Response.json({ source: "ia", posts: output.posts.map((p) => ({ ...p, week: null })) });
   } catch (e) {
     console.error("cronograma", e);
     return Response.json({ error: "Não consegui ler o cronograma agora. Tente de novo em instantes." }, { status: 502 });

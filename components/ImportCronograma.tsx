@@ -4,7 +4,7 @@ import { supabase, type Kind, type Post } from "@/lib/supabase";
 import { KIND_LABEL } from "@/lib/drive";
 import { toIso, localParts, fmtDate } from "@/lib/dates";
 
-type Item = { kind: Kind; number: number | null; title: string; caption: string | null; date: string | null; time: string | null };
+type Item = { kind: Kind; number: number | null; title: string; caption: string | null; date: string | null; time: string | null; week: number | null };
 type Row = Item & { n: number; match: Post | null; on: boolean };
 type Mode = "doc" | "texto" | "pdf";
 
@@ -94,7 +94,7 @@ export default function ImportCronograma({ deliveryId, clientId, title, posts, b
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h2 className="text-lg font-bold">Importar cronograma</h2>
-          <p className="text-sm text-mute">Puxa temas, datas, horários e legendas do cronograma da social media e preenche os posts.</p>
+          <p className="text-sm text-mute">Lê o cronograma da social media (PDF, Google Docs ou texto) e preenche o tema e a legenda de cada post. REELS 1 do cronograma = 1.mp4 do Drive.</p>
         </div>
         <button className="btn" onClick={() => setOpen(!open)}>{open ? "Fechar" : "Importar"}</button>
       </div>
@@ -133,7 +133,7 @@ export default function ImportCronograma({ deliveryId, clientId, title, posts, b
                       <div className="min-w-0 flex-1">
                         <p><b>{KIND_LABEL[r.kind]} {r.n}</b>{r.title ? ` · ${r.title}` : ""}</p>
                         <p className="text-xs text-mute">
-                          {r.date ? `${fmtDate(toIso(r.date, r.time || ""), !!r.time)}` : "sem data"}
+                          {r.week ? `Semana ${r.week} · ` : ""}{r.date ? `${fmtDate(toIso(r.date, r.time || ""), !!r.time)}` : "sem data"}
                           {r.caption ? " · com legenda" : ""}
                           {" · "}{cur ? (cur.title && cur.title !== r.title ? (overwrite ? `substitui “${cur.title}”` : `mantém o tema atual “${cur.title}”`) : "preenche post existente") : "post novo"}
                           {cur?.scheduled_at && r.date && localParts(cur.scheduled_at).date !== r.date ? ` · já tinha ${fmtDate(cur.scheduled_at, true)}` : ""}
