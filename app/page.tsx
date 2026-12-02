@@ -108,10 +108,10 @@ function Dashboard() {
     <>
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
-          <p className="text-sm font-semibold text-mute">{hoje}</p>
-          <h1 className="text-[34px] font-extrabold leading-tight tracking-tight">Painel</h1>
+          <h1 className="title-wide text-[clamp(36px,5vw,52px)]">Painel</h1>
+          <p className="mt-2 text-[15px] text-mute first-letter:uppercase">{hoje}</p>
         </div>
-        <button className="btn-pri" onClick={() => setAdding(true)}>+ Novo cliente</button>
+        <button className="btn-pri min-h-11 px-5" onClick={() => setAdding(true)}>+ Novo cliente</button>
       </div>
 
       {rows && rows.length === 0 ? (
@@ -123,7 +123,8 @@ function Dashboard() {
       ) : (
         <>
           {/* Números do momento */}
-          <div className="mt-6 grid grid-cols-2 gap-3 lg:grid-cols-4">
+          {/* Leitura rápida, como as informações na tela da câmera */}
+          <div className="card mt-8 grid grid-cols-2 overflow-hidden lg:grid-cols-4 [&>*]:border-line [&>*:nth-child(odd)]:border-r lg:[&>*]:border-r lg:[&>*:last-child]:border-r-0 [&>*:nth-child(-n+2)]:border-b lg:[&>*:nth-child(-n+2)]:border-b-0">
             <Kpi value={week.length} label="posts nos próximos 7 dias" />
             <Kpi value={needing} label={needing === 1 ? "cliente precisando de conteúdo" : "clientes precisando de conteúdo"} tone={needing ? "bad" : undefined} />
             <Kpi value={waiting} label={waiting === 1 ? "entrega aguardando aprovação" : "entregas aguardando aprovação"} tone={waiting ? "warn" : undefined} />
@@ -134,7 +135,7 @@ function Dashboard() {
             {/* Clientes */}
             <section className="min-w-0">
               <div className="flex flex-wrap items-center justify-between gap-3">
-                <h2 className="text-lg font-bold">Clientes <span className="font-semibold text-mute">{active.length}</span></h2>
+                <h2 className="text-[17px] font-extrabold tracking-tight">Clientes <span className="font-semibold text-mute">{active.length}</span></h2>
                 <input className="field w-52" placeholder="Buscar cliente" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Buscar cliente" />
               </div>
               <div className="mt-3 grid gap-3 sm:grid-cols-2">
@@ -154,7 +155,7 @@ function Dashboard() {
 
             {/* Atenção + agenda: no celular vem antes dos clientes */}
             <aside className="order-first min-w-0 lg:order-none">
-              <h2 className="text-lg font-bold">Atenção agora {alerts.length > 0 && <span className="ml-1 rounded-full bg-bad px-2 py-0.5 text-xs text-white">{alerts.length}</span>}</h2>
+              <h2 className="text-[17px] font-extrabold tracking-tight">Atenção agora {alerts.length > 0 && <span className="ml-1 rounded-full bg-bad px-2 py-0.5 text-xs text-white">{alerts.length}</span>}</h2>
               <div className="card mt-3 mb-8 divide-y divide-line">
                 {rows == null ? <p className="p-4 text-sm text-mute">Carregando…</p>
                   : alerts.length === 0 ? <p className="p-4 text-sm text-ok font-semibold">Tudo em dia ✓</p>
@@ -169,7 +170,7 @@ function Dashboard() {
                   </div>
                 ))}
               </div>
-              <h2 className="text-lg font-bold">Atividade dos clientes</h2>
+              <h2 className="text-[17px] font-extrabold tracking-tight">Atividade dos clientes</h2>
               <div className="card mt-3 mb-8 divide-y divide-line">
                 {events.length === 0 ? <p className="p-4 text-sm text-mute">Quando um cliente abrir o link, aprovar ou pedir ajuste, aparece aqui.</p>
                   : events.map((e) => {
@@ -186,14 +187,15 @@ function Dashboard() {
                     );
                   })}
               </div>
-              <h2 className="text-lg font-bold">Próximos 7 dias</h2>
+              <h2 className="text-[17px] font-extrabold tracking-tight">Próximos 7 dias</h2>
               <div className="card mt-3 divide-y divide-line">
                 {Array.from({ length: 7 }, (_, i) => addDays(today, i)).map((k, i) => {
                   const ps = week.filter((p) => dayKey(p.scheduled_at!) === k);
                   return (
                     <div key={k} className="p-3">
-                      <p className={`text-xs font-bold uppercase ${i === 0 ? "text-ink" : "text-mute"}`}>
-                        {i === 0 ? "Hoje" : i === 1 ? "Amanhã" : WEEKDAYS[weekdayOf(k)]} · {ddmm(k)}
+                      <p className={`flex items-baseline justify-between text-sm font-bold ${i === 0 ? "text-ink" : "text-mute"}`}>
+                        <span className="flex items-center gap-2">{i === 0 && <span className="size-1.5 rounded-full bg-accent" />}{i === 0 ? "Hoje" : i === 1 ? "Amanhã" : WEEKDAYS[weekdayOf(k)]}</span>
+                        <span className="num text-xs font-semibold text-mute">{ddmm(k)}</span>
                       </p>
                       {ps.length === 0 ? <p className="mt-1 text-sm text-mute/70">Nada agendado</p> : (
                         <ul className="mt-2 grid gap-2">
@@ -234,9 +236,9 @@ function Dashboard() {
 function Kpi({ value, label, tone }: { value: number; label: string; tone?: "bad" | "warn" }) {
   const c = tone === "bad" ? "text-bad" : tone === "warn" ? "text-warn" : "text-ink";
   return (
-    <div className="card p-4">
-      <p className={`text-[32px] font-extrabold leading-none tracking-tight ${c}`}>{value}</p>
-      <p className="mt-1.5 text-sm text-mute">{label}</p>
+    <div className="px-5 py-5">
+      <p className={`title-wide num text-[40px] ${c}`}>{value}</p>
+      <p className="mt-2 text-sm leading-snug text-mute">{label}</p>
     </div>
   );
 }
@@ -249,7 +251,7 @@ function ClientCard({ o, posts, today, draft }: { o: Overview; posts: Row[]; tod
   const strip = Array.from({ length: 14 }, (_, i) => addDays(today, i));
   const byDay = new Set(posts.map((p) => dayKey(p.scheduled_at!)));
   return (
-    <Link href={`/clientes/${o.id}`} className="card flex flex-col p-4 transition hover:border-ink">
+    <Link href={`/clientes/${o.id}`} className="card group flex flex-col p-5 transition-colors hover:border-mute/50 hover:bg-raised">
       <div className="flex items-center gap-3">
         <Avatar name={o.name} color={o.color} url={o.avatar_url} />
         <span className="min-w-0 flex-1">

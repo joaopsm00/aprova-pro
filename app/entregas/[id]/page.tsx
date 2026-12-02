@@ -257,7 +257,7 @@ function Editor() {
     <>
       <Link href={`/clientes/${c.id}`} className="text-sm font-semibold text-mute hover:text-ink">← {c.name}</Link>
       <div className="mt-3 flex flex-wrap items-center gap-3">
-        <input aria-label="Título da entrega" className="min-w-0 flex-1 bg-transparent text-[34px] font-extrabold tracking-tight outline-none focus:underline" value={d.title}
+        <input aria-label="Título da entrega" className="title-wide min-w-0 flex-1 bg-transparent text-[clamp(30px,4.4vw,44px)] outline-none focus:underline focus:decoration-accent" value={d.title}
           onChange={(e) => setD({ ...d, title: e.target.value })} onBlur={(e) => saveDelivery({ title: e.target.value })} />
         <select aria-label="Situação" className="field w-auto" value={d.status} onChange={(e) => saveDelivery({ status: e.target.value as Delivery["status"] })}>
           <option value="rascunho">Rascunho</option><option value="enviado">Enviado</option><option value="aprovado">Aprovado</option>

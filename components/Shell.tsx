@@ -3,7 +3,7 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { supabase } from "@/lib/supabase";
-import Logo from "@/components/Logo";
+import Logo, { Mark } from "@/components/Logo";
 
 type State = "loading" | "out" | "noaccess" | "ok";
 type Toast = { id: string; text: string; sub: string; href: string; tone: "view" | "ok" | "adj" };
@@ -62,7 +62,7 @@ export default function Shell({ children }: { children: React.ReactNode }) {
   const out = async () => { await supabase.auth.signOut(); router.replace("/login"); };
 
   if (state === "loading" || state === "out")
-    return <div className="app-dark grid min-h-screen place-items-center text-mute">Carregando…</div>;
+    return <div className="app-dark grid min-h-screen place-items-center" aria-busy="true"><span className="sr-only">Carregando…</span><span className="animate-pulse motion-reduce:animate-none"><Mark className="size-12" /></span></div>;
 
   if (state === "noaccess")
     return (
@@ -83,23 +83,29 @@ export default function Shell({ children }: { children: React.ReactNode }) {
   const askNotify = typeof Notification !== "undefined" && Notification.permission === "default";
   return (
     <div className="app-dark">
-      <header className="sticky top-0 z-20 border-b border-line bg-[#090909]/90 backdrop-blur">
-        <div className="mx-auto flex max-w-6xl flex-wrap items-center gap-x-6 gap-y-2 px-4 py-3">
-          <Link href="/" aria-label="Aprova Pro"><Logo /></Link>
-          <nav className="flex gap-1">
+      <header className="sticky top-0 z-20 border-b border-line bg-[#0f0d0c]/85 backdrop-blur-md">
+        <div className="mx-auto flex h-14 max-w-6xl items-center gap-x-8 px-4">
+          <Link href="/" aria-label="Aprova Pro" className="shrink-0"><Logo size="size-7" /></Link>
+          <nav className="flex h-full gap-6" aria-label="Seções">
             {nav.map((n) => {
               const on = n.href === "/" ? path === "/" || path.startsWith("/clientes") || path.startsWith("/entregas") : path.startsWith(n.href);
-              return <Link key={n.href} href={n.href} className={`rounded-lg px-3 py-1.5 text-sm font-semibold ${on ? "bg-accent text-black" : "text-mute hover:text-ink"}`}>{n.label}</Link>;
+              return (
+                <Link key={n.href} href={n.href} aria-current={on ? "page" : undefined}
+                  className={`relative flex h-full items-center text-sm font-semibold transition-colors ${on ? "text-ink" : "text-mute hover:text-ink"}`}>
+                  {n.label}
+                  {on && <span className="absolute inset-x-0 -bottom-px h-0.5 rounded-full bg-accent" />}
+                </Link>
+              );
             })}
           </nav>
-          <div className="ml-auto flex items-center gap-3 text-sm text-mute">
+          <div className="ml-auto flex items-center gap-4 text-sm text-mute">
             {askNotify && <button className="hidden font-semibold text-accent hover:underline sm:inline" onClick={() => Notification.requestPermission()}>Ativar avisos</button>}
-            <span className="hidden sm:inline">{email}</span>
-            <button onClick={out} className="font-semibold text-ink hover:underline">Sair</button>
+            <span className="hidden max-w-48 truncate lg:inline">{email}</span>
+            <button onClick={out} className="font-semibold text-ink/80 hover:text-ink">Sair</button>
           </div>
         </div>
       </header>
-      <main className="mx-auto max-w-6xl px-4 py-6 sm:py-8">{children}</main>
+      <main className="mx-auto max-w-6xl px-4 py-8 sm:py-10">{children}</main>
 
       {/* avisos */}
       <div className="pointer-events-none fixed bottom-4 right-4 z-[70] grid w-[min(360px,calc(100vw-32px))] gap-2" aria-live="polite">
