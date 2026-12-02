@@ -1,7 +1,8 @@
 import type { Metadata } from "next";
 import Logo from "@/components/Logo";
+import Responsavel from "@/components/Responsavel";
 
-export const metadata: Metadata = { title: "Política de Privacidade · Aprova Pro" };
+export const metadata: Metadata = { title: "Política de Privacidade · AprovaPost" };
 const CONTATO = "jpsm1718@gmail.com";
 
 export default function Privacidade() {
@@ -10,10 +11,10 @@ export default function Privacidade() {
       <main className="mx-auto max-w-2xl px-5 py-12 leading-relaxed">
         <Logo />
         <h1 className="mt-8 text-3xl font-extrabold tracking-tight">Política de Privacidade</h1>
-        <p className="mt-1 text-sm text-mute">Atualizada em 1 de dezembro de 2026</p>
+        <p className="mt-1 text-sm text-mute">Atualizada em 2 de dezembro de 2026</p>
 
-        <h2 className="mt-8 text-lg font-bold">O que é o Aprova Pro</h2>
-        <p className="mt-2 text-mute">O Aprova Pro é a plataforma que nossa equipe usa para planejar o conteúdo das redes sociais dos clientes, enviar esse planejamento para aprovação e acompanhar o que foi publicado.</p>
+        <h2 className="mt-8 text-lg font-bold">O que é o AprovaPost</h2>
+        <p className="mt-2 text-mute">O AprovaPost é a plataforma que nossa equipe usa para planejar o conteúdo das redes sociais dos clientes, enviar esse planejamento para aprovação e acompanhar o que foi publicado.</p>
 
         <h2 className="mt-8 text-lg font-bold">Quais dados usamos</h2>
         <ul className="mt-2 list-disc space-y-1 pl-5 text-mute">
@@ -33,6 +34,7 @@ export default function Privacidade() {
 
         <h2 className="mt-8 text-lg font-bold">Contato</h2>
         <p className="mt-2 text-mute"><a className="text-accent underline" href={`mailto:${CONTATO}`}>{CONTATO}</a></p>
+        <Responsavel />
       </main>
     </div>
   );

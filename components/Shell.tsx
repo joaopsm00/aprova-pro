@@ -85,7 +85,7 @@ export default function Shell({ children }: { children: React.ReactNode }) {
     <div className="app-dark">
       <header className="sticky top-0 z-20 border-b border-line bg-[#090909]/90 backdrop-blur">
         <div className="mx-auto flex max-w-6xl flex-wrap items-center gap-x-6 gap-y-2 px-4 py-3">
-          <Link href="/" aria-label="Aprova Pro"><Logo /></Link>
+          <Link href="/" aria-label="AprovaPost"><Logo /></Link>
           <nav className="flex gap-1">
             {nav.map((n) => {
               const on = n.href === "/" ? path === "/" || path.startsWith("/clientes") || path.startsWith("/entregas") : path.startsWith(n.href);
