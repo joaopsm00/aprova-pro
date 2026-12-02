@@ -176,6 +176,32 @@ function Editor() {
     await supabase.from("posts").update({ pins: [] }).eq("id", p.id);
     setPosts((ps) => ps.map((x) => (x.id === p.id ? { ...x, pins: [] } : x)));
   };
+  const [publishingId, setPublishingId] = useState<string | null>(null);
+  const publishNow = async (p: Post) => {
+    setPublishingId(p.id);
+    await flush();
+    try {
+      const { data } = await supabase.auth.getSession();
+      const jwt = data.session?.access_token;
+      if (!jwt) throw new Error("Sessão expirada. Faça login de novo.");
+      const r = await fetch("/api/instagram/publicar", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${jwt}` },
+        body: JSON.stringify({ postId: p.id }),
+      });
+      const j = await r.json().catch(() => ({}));
+      if (!r.ok) {
+        setPosts((ps) => ps.map((x) => (x.id === p.id ? { ...x, publish_error: j.error || "Erro ao publicar." } : x)));
+        return;
+      }
+      setPosts((ps) => ps.map((x) => (x.id === p.id ? { ...x, posted: true, auto_publish: false, ig_media_id: j.id, published_at: j.publishedAt, publish_error: null } : x)));
+    } catch (e) {
+      const msg = e instanceof Error ? e.message : "Erro ao publicar.";
+      setPosts((ps) => ps.map((x) => (x.id === p.id ? { ...x, publish_error: msg } : x)));
+    } finally {
+      setPublishingId(null);
+    }
+  };
   const delDelivery = async () => { await supabase.from("deliveries").delete().eq("id", id); router.replace(`/clientes/${d!.client_id}`); };
 
   const unscheduled = posts.filter((p) => !p.scheduled_at).length;
@@ -262,7 +288,10 @@ function Editor() {
         </div>
         {posts.length > 0 && <MiniCal posts={posts} />}
         <div className="mt-4 grid gap-3">
-          {posts.map((p) => <PostRow key={p.id} p={p} onPatch={patchPost} onDelete={delPost} onSwap={() => setSwapping(p)} onUnpin={() => unpin(p)} />)}
+          {posts.map((p) => (
+            <PostRow key={p.id} p={p} handle={c.handle} publishing={publishingId === p.id}
+              onPatch={patchPost} onDelete={delPost} onSwap={() => setSwapping(p)} onUnpin={() => unpin(p)} onPublish={() => publishNow(p)} />
+          ))}
         </div>
       </section>
 
@@ -278,11 +307,14 @@ function Editor() {
   );
 }
 
-function PostRow({ p, onPatch, onDelete, onSwap, onUnpin }: { p: Post; onPatch: (id: string, patch: Partial<Post>) => void; onDelete: (id: string) => void; onSwap: () => void; onUnpin: () => void }) {
+function PostRow({ p, handle, publishing, onPatch, onDelete, onSwap, onUnpin, onPublish }: { p: Post; handle: string | null; publishing: boolean; onPatch: (id: string, patch: Partial<Post>) => void; onDelete: (id: string) => void; onSwap: () => void; onUnpin: () => void; onPublish: () => void }) {
   const { date, time } = localParts(p.scheduled_at);
   const [open, setOpen] = useState(false);
+  const [confirmPub, setConfirmPub] = useState(false);
   const cv = coverOf(p);
   const warn = p.kind === "reels" && !p.video_id ? "sem vídeo" : p.kind === "reels" && !p.cover_id ? "sem capa" : p.kind !== "reels" && !p.media.length ? "sem arquivo" : "";
+  const canPublish = p.kind === "reels" ? !!p.video_id : !!p.media.length;
+  const igHandle = handle?.replace(/^@/, "");
   const fileLink = p.video_id ? viewUrl(p.video_id) : p.folder_id ? folderUrl(p.folder_id) : p.media[0] ? viewUrl(p.media[0].id) : null;
   return (
     <div id={`post-${p.id}`} className="card grid grid-cols-[auto_minmax(0,1fr)] gap-4 p-3 sm:p-4">
@@ -296,21 +328,46 @@ function PostRow({ p, onPatch, onDelete, onSwap, onUnpin }: { p: Post; onPatch: 
           {warn && <span className="chip bg-warn/10 text-warn">{warn}</span>}
           {p.approval === "aprovado" && <span className="chip bg-ok/10 text-ok">✓ Aprovado pelo cliente</span>}
           {p.approval === "ajuste" && <span className="chip bg-bad/10 text-bad">Ajuste pedido</span>}
+          {p.ig_media_id && <span className="chip bg-ok/10 text-ok">Publicado no IG ✓</span>}
+          {!p.ig_media_id && !p.posted && p.auto_publish && p.scheduled_at && <span className="chip bg-accent/15 text-accent">Agendado no IG</span>}
           {date && <span className="text-xs text-mute">{WEEKDAYS[weekdayOf(date)]}</span>}
-          <label className="ml-auto flex items-center gap-1.5 text-xs font-semibold text-mute"><input type="checkbox" checked={p.posted} onChange={(e) => onPatch(p.id, { posted: e.target.checked })} /> Postado</label>
+          <label className="ml-auto flex items-center gap-1.5 text-xs font-semibold text-mute"><input type="checkbox" checked={p.posted} onChange={(e) => onPatch(p.id, { posted: e.target.checked, ...(e.target.checked ? { auto_publish: false } : {}) })} /> Postado</label>
         </div>
         <div className="mt-2 grid gap-2 sm:grid-cols-[minmax(0,1fr)_150px_110px]">
           <input aria-label="Tema" className="field" placeholder="Tema (ex.: El Niño)" value={p.title || ""} onChange={(e) => onPatch(p.id, { title: e.target.value })} />
-          <input aria-label="Data" type="date" className="field" value={date} onChange={(e) => onPatch(p.id, { scheduled_at: toIso(e.target.value, time) })} />
+          <input aria-label="Data" type="date" className="field" value={date} onChange={(e) => onPatch(p.id, { scheduled_at: toIso(e.target.value, time), ...(e.target.value ? {} : { auto_publish: false }) })} />
           <input aria-label="Horário" type="time" className="field" value={time} disabled={!date} onChange={(e) => onPatch(p.id, { scheduled_at: toIso(date, e.target.value) })} />
         </div>
-        <div className="mt-2 flex flex-wrap gap-4 text-xs font-semibold">
+        <div className="mt-2 flex flex-wrap items-center gap-4 text-xs font-semibold">
           <button className="text-mute hover:text-ink" onClick={() => setOpen(!open)}>{open ? "Fechar legenda" : p.caption ? "Editar legenda ✓" : "Adicionar legenda"}</button>
           <button className="text-mute hover:text-ink" onClick={onSwap}>{p.kind === "reels" ? "Trocar vídeo ou capa" : "Trocar arte"}</button>
           {!!p.pins?.length && <button className="text-accent hover:underline" onClick={onUnpin} title="Na próxima leitura do Drive, volta a seguir o número do arquivo">Trocado à mão · desfazer</button>}
+          {!p.posted && canPublish && igHandle && (
+            <>
+              <label className="inline-flex items-center gap-1.5 text-ink" title={p.scheduled_at ? "Publicar automaticamente no Instagram na data e horário definidos" : "Defina data e horário para agendar"}>
+                <input type="checkbox" checked={!!p.auto_publish} disabled={!p.scheduled_at} onChange={(e) => onPatch(p.id, { auto_publish: e.target.checked, publish_error: null })} />
+                Agendar no IG
+              </label>
+              {publishing ? (
+                <span className="text-accent">Publicando…</span>
+              ) : confirmPub ? (
+                <span className="inline-flex items-center gap-2">
+                  <button className="text-accent underline" onClick={() => { setConfirmPub(false); onPublish(); }}>Confirmar em @{igHandle}?</button>
+                  <button className="text-mute hover:text-ink" onClick={() => setConfirmPub(false)}>Cancelar</button>
+                </span>
+              ) : (
+                <button className="text-accent hover:underline" onClick={() => setConfirmPub(true)}>Publicar agora</button>
+              )}
+            </>
+          )}
           <DeleteButton label="Apagar post" className="inline-flex items-center gap-1 text-mute hover:text-bad" title={`Apagar ${KIND_LABEL[p.kind]} ${p.number}?`}
             detail="O post sai desta entrega e do link do cliente. O arquivo no Drive não é tocado. Se ler as pastas de novo, ele volta." onConfirm={() => onDelete(p.id)} />
         </div>
+        {p.publish_error && (
+          <div className="mt-2 rounded-lg bg-bad/5 p-2 text-xs text-bad">
+            <b>Erro ao publicar no Instagram:</b> {p.publish_error}
+          </div>
+        )}
         {p.approval === "ajuste" && (
           <div className="mt-2 rounded-lg bg-bad/5 p-2 text-sm">
             <b>Cliente pediu:</b> {p.approval_note || "(sem comentário)"}

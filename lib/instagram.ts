@@ -25,6 +25,19 @@ async function get<T>(path: string, params: Record<string, string> = {}): Promis
   return j as T;
 }
 
+async function post<T>(path: string, params: Record<string, string> = {}): Promise<T> {
+  const body = new URLSearchParams({ ...params, access_token: token() });
+  const r = await fetch(`${GRAPH}/${path}`, {
+    method: "POST",
+    headers: { "Content-Type": "application/x-www-form-urlencoded" },
+    body: body.toString(),
+    cache: "no-store",
+  });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok || j.error) throw new Error(j.error?.message || `graph ${r.status}`);
+  return j as T;
+}
+
 const clean = (h: string) => h.trim().replace(/^@/, "").toLowerCase();
 
 type Acc = { id: string; username: string; name?: string; profile_picture_url?: string };
@@ -34,8 +47,8 @@ const toAcc = (a: Acc): IgAccount => ({ id: a.id, username: a.username, name: a.
 // 1) Login unificado: contas atribuídas direto ao token (não exige Página do Facebook).
 // 2) Modelo antigo: contas ligadas a Páginas que o token administra.
 let cache: { at: number; list: IgAccount[] } | null = null;
-export async function accounts(): Promise<IgAccount[]> {
-  if (cache && Date.now() - cache.at < 10 * 60_000) return cache.list;
+export async function accounts(refresh = false): Promise<IgAccount[]> {
+  if (!refresh && cache && Date.now() - cache.at < 10 * 60_000) return cache.list;
   const list: IgAccount[] = [];
   const errors: string[] = [];
 
@@ -106,4 +119,152 @@ export async function latest(handle: string, n = 3): Promise<{ account: IgAccoun
   );
   const b = j.business_discovery;
   return { account: { id: b.id, username: b.username, name: b.name, picture: b.profile_picture_url }, posts: (b.media?.data || []).map(toPost), via: "discovery" };
+}
+
+/* ---------- Publicação pela Graph API ---------- */
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+async function probeMedia(url: string): Promise<{ ok: boolean; type: string; finalUrl: string; text?: string }> {
+  const r = await fetch(url, { headers: { Range: "bytes=0-0" }, redirect: "follow", cache: "no-store" });
+  const type = (r.headers.get("content-type") || "").toLowerCase();
+  if (!r.ok || type.includes("text/html")) {
+    const text = type.includes("text/html") ? await r.text().catch(() => "") : undefined;
+    return { ok: false, type, finalUrl: r.url, text };
+  }
+  return { ok: true, type, finalUrl: r.url };
+}
+
+async function resolveDriveImage(id: string): Promise<string> {
+  // O endpoint thumbnail do Drive devolve imagem pública redimensionada sem tela de confirmação.
+  const url = `https://drive.google.com/thumbnail?id=${encodeURIComponent(id)}&sz=w1440`;
+  const p = await probeMedia(url);
+  if (!p.ok || !p.type.startsWith("image/")) {
+    throw new Error("Imagem do Drive inacessível. Confira se está compartilhada como 'Qualquer pessoa com o link'.");
+  }
+  return url;
+}
+
+async function resolveDriveVideo(id: string): Promise<string> {
+  const key = process.env.GOOGLE_API_KEY;
+  if (key) {
+    const url = `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(id)}?alt=media&key=${encodeURIComponent(key)}`;
+    const p = await probeMedia(url);
+    if (p.ok) return url;
+  }
+  const url = `https://drive.google.com/uc?export=download&id=${encodeURIComponent(id)}`;
+  const p = await probeMedia(url);
+  if (p.ok) return url;
+  if (p.text) {
+    const confirm = /name="confirm"\s+value="([^"]+)"/.exec(p.text)?.[1] || /confirm=([^&"']+)/.exec(p.text)?.[1];
+    const uuid = /name="uuid"\s+value="([^"]+)"/.exec(p.text)?.[1];
+    if (confirm) {
+      const qs = new URLSearchParams({ id, export: "download", confirm, ...(uuid ? { uuid } : {}) });
+      const direct = `https://drive.usercontent.google.com/download?${qs}`;
+      const p2 = await probeMedia(direct);
+      if (p2.ok) return direct;
+    }
+  }
+  throw new Error("Vídeo do Drive inacessível para download direto. Confira o compartilhamento ou configure GOOGLE_API_KEY.");
+}
+
+async function waitContainer(creationId: string, maxAttempts = 25, delayMs = 3000) {
+  for (let i = 0; i < maxAttempts; i++) {
+    const st = await get<{ status_code?: string; status?: string }>(creationId, { fields: "status_code,status" });
+    if (st.status_code === "FINISHED" || st.status_code === "PUBLISHED") return;
+    if (st.status_code === "ERROR" || st.status_code === "EXPIRED") {
+      throw new Error(`Meta rejeitou a mídia (${st.status_code}${st.status ? `: ${st.status}` : ""}).`);
+    }
+    await sleep(delayMs);
+  }
+  throw new Error("Tempo esgotado aguardando o processamento da mídia na Meta.");
+}
+
+async function publishContainer(igId: string, creationId: string): Promise<string> {
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try {
+      const res = await post<{ id: string }>(`${igId}/media_publish`, { creation_id: creationId });
+      return res.id;
+    } catch (e) {
+      const msg = e instanceof Error ? e.message : String(e);
+      if (attempt === 0 && /not available|not ready|try again/i.test(msg)) {
+        await sleep(2500);
+        continue;
+      }
+      throw e;
+    }
+  }
+  throw new Error("Não foi possível concluir a publicação na Meta.");
+}
+
+export type PublishablePost = {
+  kind: "reels" | "estatico" | "carrossel";
+  caption: string | null;
+  video_id: string | null;
+  cover_id: string | null;
+  media: { id: string; name: string }[];
+};
+
+/** Publica um post (estático, carrossel ou reels) direto na conta conectada ao BM 01. */
+export async function publishPost(handle: string, p: PublishablePost): Promise<{ id: string; account: IgAccount }> {
+  if (!token()) throw new Error("META_SYSTEM_TOKEN não configurado.");
+  const h = clean(handle);
+  if (!h) throw new Error("Cliente sem @ cadastrado.");
+
+  let list = await accounts();
+  let own = list.find((a) => a.username.toLowerCase() === h);
+  if (!own) {
+    list = await accounts(true);
+    own = list.find((a) => a.username.toLowerCase() === h);
+  }
+  if (!own) {
+    throw new Error(`@${h} não está conectado ao BM 01 (ou sem permissão no token).`);
+  }
+
+  const caption = p.caption?.trim() || "";
+  const capParam: Record<string, string> = caption ? { caption } : {};
+
+  if (p.kind === "reels") {
+    if (!p.video_id) throw new Error("Reels sem vídeo vinculado.");
+    const videoUrl = await resolveDriveVideo(p.video_id);
+    const coverUrl = p.cover_id ? await resolveDriveImage(p.cover_id) : null;
+    const params: Record<string, string> = { media_type: "REELS", video_url: videoUrl, share_to_feed: "true", ...capParam };
+    if (coverUrl) params.cover_url = coverUrl;
+    const c = await post<{ id: string }>(`${own.id}/media`, params);
+    await waitContainer(c.id, 30, 3000);
+    const id = await publishContainer(own.id, c.id);
+    return { id, account: own };
+  }
+
+  if (p.kind === "carrossel") {
+    if (!p.media?.length) throw new Error("Carrossel sem imagens vinculadas.");
+    if (p.media.length === 1) return { id: await publishSingleImage(own.id, p.media[0].id, capParam), account: own };
+
+    const slides = p.media.slice(0, 10);
+    const childIds: string[] = [];
+    for (const item of slides) {
+      const imageUrl = await resolveDriveImage(item.id);
+      const child = await post<{ id: string }>(`${own.id}/media`, { image_url: imageUrl, is_carousel_item: "true" });
+      await waitContainer(child.id, 10, 1500);
+      childIds.push(child.id);
+    }
+    const parent = await post<{ id: string }>(`${own.id}/media`, {
+      media_type: "CAROUSEL",
+      children: childIds.join(","),
+      ...capParam,
+    });
+    await waitContainer(parent.id, 15, 2000);
+    const id = await publishContainer(own.id, parent.id);
+    return { id, account: own };
+  }
+
+  // estatico
+  if (!p.media?.[0]?.id) throw new Error("Estático sem arte vinculada.");
+  return { id: await publishSingleImage(own.id, p.media[0].id, capParam), account: own };
+}
+
+async function publishSingleImage(igId: string, driveId: string, capParam: Record<string, string>): Promise<string> {
+  const imageUrl = await resolveDriveImage(driveId);
+  const c = await post<{ id: string }>(`${igId}/media`, { image_url: imageUrl, ...capParam });
+  await waitContainer(c.id, 10, 1500);
+  return publishContainer(igId, c.id);
 }
