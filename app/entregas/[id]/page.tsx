@@ -26,6 +26,8 @@ function Editor() {
   const [d, setD] = useState<Delivery | null>(null);
   const [c, setC] = useState<Client | null>(null);
   const [posts, setPosts] = useState<Post[]>([]);
+  const postsRef = useRef<Post[]>([]);
+  postsRef.current = posts;
   const [folders, setFolders] = useState<Folders>({});
   const [sync, setSync] = useState<{ busy: boolean; msg: string; notes: string[]; err?: boolean }>({ busy: false, msg: "", notes: [] });
   const [copied, setCopied] = useState(false);
@@ -191,7 +193,14 @@ function Editor() {
   };
   const publishNow = async (p: Post) => {
     setPublishingId(p.id);
-    await flush();
+    // Salva o que estiver pendente. Se falhar, não publica pela metade.
+    if (!(await flush())) {
+      setPosts((ps) => ps.map((x) => (x.id === p.id ? { ...x, publish_error: "Não consegui salvar as alterações. Nada foi publicado. Tente de novo." } : x)));
+      setPublishingId(null);
+      return;
+    }
+    // Legenda como está na tela agora (o servidor grava antes de publicar).
+    const current = postsRef.current.find((x) => x.id === p.id) || p;
     try {
       const { data } = await supabase.auth.getSession();
       const jwt = data.session?.access_token;
@@ -199,7 +208,7 @@ function Editor() {
       const r = await fetch("/api/instagram/publicar", {
         method: "POST",
         headers: { "Content-Type": "application/json", Authorization: `Bearer ${jwt}` },
-        body: JSON.stringify({ postId: p.id }),
+        body: JSON.stringify({ postId: p.id, caption: current.caption ?? null }),
       });
       const j = await r.json().catch(() => ({}));
       if (!r.ok) {
@@ -376,7 +385,7 @@ function PostRow({ p, handle, publishing, onPatch, onDelete, onSwap, onUnpin, on
                 <span className="text-accent">Publicando…</span>
               ) : confirmPub ? (
                 <span className="inline-flex items-center gap-2">
-                  <button className="text-accent underline" onClick={() => { setConfirmPub(false); onPublish(); }}>Confirmar em @{igHandle}?</button>
+                  <button className="text-accent underline" onClick={() => { setConfirmPub(false); onPublish(); }}>{p.caption?.trim() ? `Confirmar em @${igHandle}?` : `Publicar sem legenda em @${igHandle}?`}</button>
                   <button className="text-mute hover:text-ink" onClick={() => setConfirmPub(false)}>Cancelar</button>
                 </span>
               ) : (
