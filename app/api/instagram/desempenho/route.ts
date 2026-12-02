@@ -26,7 +26,7 @@ export async function GET(req: NextRequest) {
   if (!c.handle && !conn) return NextResponse.json({ configured: true, error: "Cliente sem @ cadastrado." });
 
   const rawDays = Number(req.nextUrl.searchParams.get("days") || "30");
-  const days = [7, 30, 90].includes(rawDays) ? rawDays : 30;
+  const days = rawDays === 7 ? 7 : 30;
 
   try {
     const data = await engagement(c.handle || "", days, conn);

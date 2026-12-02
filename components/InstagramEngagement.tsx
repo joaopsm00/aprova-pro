@@ -38,7 +38,7 @@ const interactions = (p: EngPost) => p.likes + p.comments + (p.saved ?? 0) + (p.
 const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 
 export default function InstagramEngagement({ clientId, clientName }: { clientId: string; clientName: string }) {
-  const [days, setDays] = useState<7 | 30 | 90>(30);
+  const [days, setDays] = useState<7 | 30>(30);
   const [res, setRes] = useState<Res | null>(null);
   const [loading, setLoading] = useState(true);
   const [sort, setSort] = useState<"recent" | "top">("recent");
@@ -108,12 +108,12 @@ export default function InstagramEngagement({ clientId, clientName }: { clientId
       const cap = (p.caption || "(sem legenda)").replace(/\s+/g, " ").slice(0, 88);
       const metrics = [
         ["Curtidas", fmt(p.likes)],
-        ["Coment.", fmt(p.comments)],
+        ["Comentários", fmt(p.comments)],
         ...(res.hasInsights ? [
           ["Alcance", p.reach != null ? fmt(p.reach) : "—"],
-          ["Views", p.views != null ? fmt(p.views) : "—"],
-          ["Salvos", p.saved != null ? fmt(p.saved) : "—"],
-          ["Envios", p.shares != null ? fmt(p.shares) : "—"],
+          ["Visualizações", p.views != null ? fmt(p.views) : "—"],
+          ["Salvamentos", p.saved != null ? fmt(p.saved) : "—"],
+          ["Compartilh.", p.shares != null ? fmt(p.shares) : "—"],
         ] : []),
       ];
       return `<article class="post">
@@ -209,32 +209,54 @@ export default function InstagramEngagement({ clientId, clientName }: { clientId
     <div class="kpis">
       <div class="kpi wide">
         <div>
-          <p class="lbl">Novos seguidores (${res.followerGain != null && res.followerWindowDays && res.followerWindowDays < days ? `${res.followerWindowDays}d · limite Meta` : `${days}d`})</p>
+          <p class="lbl">Novos seguidores nos últimos ${days} dias</p>
           <p class="val" style="${res.followerGain != null && res.followerGain > 0 ? "color:#4cd49a" : ""}">${res.followerGain != null ? esc(fmtSigned(res.followerGain)) : "—"}</p>
+          <p class="s">Novas pessoas que passaram a seguir o perfil (total atual: ${fmt(res.account.followers)})</p>
         </div>
-        <span class="s" style="text-align:right">${fmt(res.account.followers)} no total</span>
       </div>
-      <div class="kpi"><p class="lbl">Curtidas (${days}d)</p><p class="val">${fmt(stats.likes)}</p><p class="s">média ${stats.n ? fmt(Math.round(stats.likes / stats.n)) : "—"} / post</p></div>
-      <div class="kpi"><p class="lbl">Comentários (${days}d)</p><p class="val">${fmt(stats.comments)}</p><p class="s">média ${stats.n ? fmt(Math.round(stats.comments / stats.n)) : "—"} / post</p></div>
-      <div class="kpi"><p class="lbl">Média / post (${days}d)</p><p class="val">${fmt(stats.avgInt)}</p><p class="s">${stats.rate ? `${stats.rate}% dos seguidores` : "interações / post"}</p></div>
-      <div class="kpi"><p class="lbl">${res.hasInsights ? `Alcance (${days}d)` : `Publicações (${days}d)`}</p><p class="val">${res.hasInsights ? fmt(stats.reach) : fmt(stats.n)}</p><p class="s">${res.hasInsights ? `${fmt(stats.saved)} salvos · ${fmt(stats.shares)} envios` : `nos últimos ${days} dias`}</p></div>
+      <div class="kpi"><p class="lbl">Curtidas (${days} dias)</p><p class="val">${fmt(stats.likes)}</p><p class="s">${stats.n ? `Média de ${fmt(Math.round(stats.likes / stats.n))} curtidas por post` : "Sem posts no período"}</p></div>
+      <div class="kpi"><p class="lbl">Comentários (${days} dias)</p><p class="val">${fmt(stats.comments)}</p><p class="s">${stats.n ? `Média de ${fmt(Math.round(stats.comments / stats.n))} comentários por post` : "Sem posts no período"}</p></div>
+      <div class="kpi wide" style="display:block">
+        <p class="lbl">Média de interações por post (${days} dias)</p>
+        <p class="val">${fmt(stats.avgInt)}</p>
+        <p class="s">Soma média de curtidas, comentários, salvamentos e compartilhamentos em cada post${stats.rate ? ` (equivale a ${stats.rate}% do total de seguidores)` : ""}.</p>
+      </div>
+      ${res.hasInsights ? `
+      <div class="kpi wide" style="display:block">
+        <p class="lbl">Pessoas alcançadas (${days} dias)</p>
+        <p class="val">${fmt(stats.reach)}</p>
+        <p class="s">Contas únicas que viram seus posts no período · ${fmt(stats.saved)} salvamentos · ${fmt(stats.shares)} compartilhamentos</p>
+      </div>` : `
+      <div class="kpi wide" style="display:block">
+        <p class="lbl">Publicações no período (${days} dias)</p>
+        <p class="val">${fmt(stats.n)}</p>
+        <p class="s">Total de conteúdos publicados nos últimos ${days} dias</p>
+      </div>`}
     </div>
 
     <div class="card">
-      <h2>Desempenho por formato</h2>
+      <h2>Desempenho por tipo de conteúdo</h2>
+      <p class="s" style="margin:-6px 0 12px;font-size:11px;color:#9b948b">Média de interações (curtidas + comentários + salvamentos + compartilhamentos) por post.</p>
       <div class="bars">
         ${stats.byKind.map((x) => `
           <div>
-            <div class="bar-top"><span><b>${esc(x.k)}</b> (${x.count})</span><span class="num"><b>${x.count ? fmt(x.avg) : "—"}</b> int./post</span></div>
+            <div class="bar-top"><span><b>${esc(x.k)}</b> (${x.count} ${x.count === 1 ? "post" : "posts"})</span><span class="num">${x.count ? `<b>${fmt(x.avg)}</b> interações/post` : "Sem posts"}</span></div>
             <div class="track"><div class="fill" style="width:${x.count ? (x.avg / maxKind) * 100 : 0}%"></div></div>
           </div>
         `).join("")}
       </div>
     </div>
 
-    <h2 class="sec-title">Publicações no período (${posts.length})</h2>
+    <h2 class="sec-title">Resultados por publicação (${posts.length})</h2>
     <div class="posts">
       ${posts.length ? postCards : `<div class="card"><p class="sub" style="margin:0">Nenhuma publicação encontrada nos últimos ${days} dias.</p></div>`}
+    </div>
+
+    <div class="card" style="font-size:11px;line-height:1.5;color:#9b948b">
+      <h2 style="margin-bottom:8px">Como ler este relatório</h2>
+      <p style="margin:0 0 4px"><b style="color:#f2ede6">Alcance:</b> quantas pessoas diferentes viram a publicação pelo menos uma vez.</p>
+      <p style="margin:0 0 4px"><b style="color:#f2ede6">Visualizações:</b> quantas vezes o conteúdo apareceu ou foi reproduzido no total (inclui repetições).</p>
+      <p style="margin:0"><b style="color:#f2ede6">Interações:</b> soma de curtidas, comentários, salvamentos e compartilhamentos.</p>
     </div>
 
     <div class="foot">
@@ -269,10 +291,9 @@ export default function InstagramEngagement({ clientId, clientName }: { clientId
   }
 
   const followersTotal = fmt(res?.account?.followers ?? 0);
-  const winDays = res?.followerWindowDays || days;
   const followerValue = res?.followerGain != null ? fmtSigned(res.followerGain) : "—";
   const followerSub = res?.followerGain != null
-    ? (winDays < days ? `em ${winDays}d (limite Meta) · ${followersTotal} no total` : `${followersTotal} seguidores no total`)
+    ? `${followersTotal} seguidores no total`
     : `${followersTotal} no total · requer 100+ seg. e insights`;
 
   return (
@@ -280,7 +301,7 @@ export default function InstagramEngagement({ clientId, clientName }: { clientId
       {/* Barra de período + exportar PDF */}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-1.5">
-          {([7, 30, 90] as const).map((d) => (
+          {([7, 30] as const).map((d) => (
             <button key={d} className={`btn min-h-9 px-3 text-xs ${days === d ? "border-accent text-accent" : ""}`} onClick={() => setDays(d)}>
               Últimos {d} dias
             </button>
@@ -295,18 +316,18 @@ export default function InstagramEngagement({ clientId, clientName }: { clientId
       {/* KPIs do período */}
       <div className="card grid grid-cols-2 overflow-hidden lg:grid-cols-5 [&>*]:border-line [&>*:nth-child(odd)]:border-r lg:[&>*]:border-r lg:[&>*:last-child]:border-r-0 [&>*:nth-child(-n+4)]:border-b lg:[&>*:nth-child(-n+4)]:border-b-0">
         <Box
-          label={`Seguidores (${winDays < days && res?.followerGain != null ? `${winDays}d` : `${days}d`})`}
+          label={`Novos seguidores (${days}d)`}
           value={followerValue}
           sub={followerSub}
           tone={res?.followerGain != null && res.followerGain > 0 ? "ok" : res?.followerGain != null && res.followerGain < 0 ? "bad" : undefined}
         />
-        <Box label={`Curtidas (${days}d)`} value={fmt(stats.likes)} sub={stats.n ? `média ${fmt(Math.round(stats.likes / stats.n))} / post` : "sem posts no período"} />
-        <Box label={`Comentários (${days}d)`} value={fmt(stats.comments)} sub={stats.n ? `média ${fmt(Math.round(stats.comments / stats.n))} / post` : "sem posts no período"} />
-        <Box label={`Média / post (${days}d)`} value={fmt(stats.avgInt)} sub={stats.rate ? `${stats.rate}% dos seguidores` : "interações por post"} />
+        <Box label={`Curtidas (${days}d)`} value={fmt(stats.likes)} sub={stats.n ? `média ${fmt(Math.round(stats.likes / stats.n))} por post` : "sem posts no período"} />
+        <Box label={`Comentários (${days}d)`} value={fmt(stats.comments)} sub={stats.n ? `média ${fmt(Math.round(stats.comments / stats.n))} por post` : "sem posts no período"} />
+        <Box label={`Interações / post (${days}d)`} value={fmt(stats.avgInt)} sub={stats.rate ? `taxa de engajamento: ${stats.rate}% dos seguidores` : "curtidas, coment., salvos e envios"} />
         <Box
           label={`Alcance (${days}d)`}
           value={res?.hasInsights ? fmt(stats.reach) : "—"}
-          sub={res?.hasInsights ? `${fmt(stats.saved)} salvos · ${fmt(stats.shares)} envios` : "precisa de instagram_manage_insights"}
+          sub={res?.hasInsights ? `${fmt(stats.saved)} salvamentos · ${fmt(stats.shares)} compartilhamentos` : "precisa de instagram_manage_insights"}
         />
       </div>
 
@@ -366,10 +387,10 @@ export default function InstagramEngagement({ clientId, clientName }: { clientId
                   </span>
                   <span className="num flex shrink-0 flex-wrap justify-end gap-4 text-right text-xs">
                     <span><b className="block text-sm text-ink">{fmt(p.likes)}</b><span className="text-mute">curtidas</span></span>
-                    <span><b className="block text-sm text-ink">{fmt(p.comments)}</b><span className="text-mute">coment.</span></span>
+                    <span><b className="block text-sm text-ink">{fmt(p.comments)}</b><span className="text-mute">comentários</span></span>
                     {res?.hasInsights && p.reach != null && <span><b className="block text-sm text-ink">{fmt(p.reach)}</b><span className="text-mute">alcance</span></span>}
-                    {res?.hasInsights && p.views != null && <span><b className="block text-sm text-ink">{fmt(p.views)}</b><span className="text-mute">views</span></span>}
-                    {res?.hasInsights && p.saved != null && <span><b className="block text-sm text-ink">{fmt(p.saved)}</b><span className="text-mute">salvos</span></span>}
+                    {res?.hasInsights && p.views != null && <span><b className="block text-sm text-ink">{fmt(p.views)}</b><span className="text-mute">visualizações</span></span>}
+                    {res?.hasInsights && p.saved != null && <span><b className="block text-sm text-ink">{fmt(p.saved)}</b><span className="text-mute">salvamentos</span></span>}
                   </span>
                 </a>
               ))}
