@@ -126,7 +126,7 @@ function ClientPage() {
       </div>
 
       {tab === "engajamento" ? (
-        <InstagramEngagement clientId={c.id} />
+        <InstagramEngagement clientId={c.id} clientName={c.name} />
       ) : (
         <>
           {/* Números */}

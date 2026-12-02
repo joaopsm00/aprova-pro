@@ -25,8 +25,11 @@ export async function GET(req: NextRequest) {
   if (!token() && !conn) return NextResponse.json({ configured: false });
   if (!c.handle && !conn) return NextResponse.json({ configured: true, error: "Cliente sem @ cadastrado." });
 
+  const rawDays = Number(req.nextUrl.searchParams.get("days") || "30");
+  const days = [7, 30, 90].includes(rawDays) ? rawDays : 30;
+
   try {
-    const data = await engagement(c.handle || "", 12, conn);
+    const data = await engagement(c.handle || "", days, conn);
     return NextResponse.json({ configured: true, ...data });
   } catch (e) {
     const msg = e instanceof Error ? e.message : "Erro ao ler engajamento.";

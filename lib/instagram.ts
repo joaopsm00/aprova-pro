@@ -152,6 +152,9 @@ export type IgEngagementPost = IgPost & {
 export type IgEngagement = {
   account: IgAccount & { followers: number; mediaCount: number };
   posts: IgEngagementPost[];
+  days: number;
+  followerGain: number | null;
+  followerWindowDays: number;
   hasInsights: boolean;
   via: "bm" | "cliente";
 };
@@ -178,8 +181,28 @@ async function mediaInsights(mediaId: string, tk: string): Promise<{ ok: true; m
   return { ok: false, denied: false };
 }
 
-/** Resumo de engajamento da conta (curtidas, comentários e insights quando o token tiver permissão). */
-export async function engagement(handle: string, n = 12, conn?: Conn | null): Promise<IgEngagement> {
+async function followerInsights(igId: string, tk: string, days: number): Promise<{ gain: number | null; windowDays: number }> {
+  // Meta limita follower_count a no máximo 30 dias por consulta (e contas com 100+ seguidores).
+  const windowDays = Math.min(days, 29);
+  const until = Math.floor(Date.now() / 1000);
+  const since = until - windowDays * 86400;
+  try {
+    const res = await get<{ data?: InsightRow[] }>(
+      `${igId}/insights`,
+      { metric: "follower_count", period: "day", since: String(since), until: String(until) },
+      tk
+    );
+    const vals = res.data?.[0]?.values;
+    if (!vals?.length) return { gain: null, windowDays };
+    const gain = vals.reduce((s, v) => s + (typeof v.value === "number" ? v.value : 0), 0);
+    return { gain, windowDays };
+  } catch {
+    return { gain: null, windowDays };
+  }
+}
+
+/** Resumo de engajamento da conta no período (curtidas, comentários, seguidores e insights). */
+export async function engagement(handle: string, days = 30, conn?: Conn | null): Promise<IgEngagement> {
   let igId = "";
   let tk = token();
   let via: "bm" | "cliente" = "bm";
@@ -197,33 +220,48 @@ export async function engagement(handle: string, n = 12, conn?: Conn | null): Pr
     igId = own.id;
   }
 
+  const cutoff = Date.now() - days * 86400_000;
   const acc = await get<AccEng>(igId, { fields: "id,username,name,profile_picture_url,followers_count,media_count" }, tk);
-  const media = await get<{ data: RawEng[] }>(
-    `${igId}/media`,
-    { fields: `${FIELDS},like_count,comments_count`, limit: String(n) },
-    tk
-  );
 
-  const posts: IgEngagementPost[] = (media.data || []).map((m) => ({
-    ...toPost(m),
-    likes: m.like_count ?? 0,
-    comments: m.comments_count ?? 0,
-  }));
+  const raw: RawEng[] = [];
+  let after = "";
+  for (let i = 0; i < 3; i++) {
+    const media = await get<{ data: RawEng[]; paging?: { cursors?: { after?: string }; next?: string } }>(
+      `${igId}/media`,
+      { fields: `${FIELDS},like_count,comments_count`, limit: "50", ...(after ? { after } : {}) },
+      tk
+    );
+    const items = media.data || [];
+    raw.push(...items);
+    const oldest = items[items.length - 1]?.timestamp ? new Date(items[items.length - 1].timestamp).getTime() : 0;
+    after = media.paging?.next && oldest >= cutoff ? media.paging.cursors?.after || "" : "";
+    if (!after) break;
+  }
+
+  const posts: IgEngagementPost[] = raw
+    .filter((m) => new Date(m.timestamp).getTime() >= cutoff)
+    .map((m) => ({
+      ...toPost(m),
+      likes: m.like_count ?? 0,
+      comments: m.comments_count ?? 0,
+    }));
+
+  const [fol, first] = await Promise.all([
+    followerInsights(igId, tk, days),
+    posts.length ? mediaInsights(posts[0].id, tk) : Promise.resolve({ ok: false as const, denied: false }),
+  ]);
 
   let hasInsights = false;
-  if (posts.length) {
-    const first = await mediaInsights(posts[0].id, tk);
-    if (first.ok || !first.denied) {
-      hasInsights = first.ok;
-      if (first.ok) Object.assign(posts[0], first.metrics);
-      const rest = await Promise.all(posts.slice(1).map((p) => mediaInsights(p.id, tk)));
-      rest.forEach((r, idx) => {
-        if (r.ok) {
-          hasInsights = true;
-          Object.assign(posts[idx + 1], r.metrics);
-        }
-      });
-    }
+  if (posts.length && (first.ok || !first.denied)) {
+    hasInsights = first.ok;
+    if (first.ok) Object.assign(posts[0], first.metrics);
+    const rest = await Promise.all(posts.slice(1).map((p) => mediaInsights(p.id, tk)));
+    rest.forEach((r, idx) => {
+      if (r.ok) {
+        hasInsights = true;
+        Object.assign(posts[idx + 1], r.metrics);
+      }
+    });
   }
 
   return {
@@ -233,6 +271,9 @@ export async function engagement(handle: string, n = 12, conn?: Conn | null): Pr
       mediaCount: acc.media_count ?? 0,
     },
     posts,
+    days,
+    followerGain: fol.gain,
+    followerWindowDays: fol.windowDays,
     hasInsights,
     via,
   };
