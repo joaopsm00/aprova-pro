@@ -182,23 +182,26 @@ async function mediaInsights(mediaId: string, tk: string): Promise<{ ok: true; m
 }
 
 async function followerInsights(igId: string, tk: string, days: number): Promise<{ gain: number | null; windowDays: number }> {
-  // Meta limita follower_count a no máximo 30 dias por consulta (e contas com 100+ seguidores).
-  const windowDays = Math.min(days, 29);
+  // Meta retém no máximo 30 dias diários em follower_count (contas com 100+ seguidores).
   const until = Math.floor(Date.now() / 1000);
-  const since = until - windowDays * 86400;
-  try {
-    const res = await get<{ data?: InsightRow[] }>(
-      `${igId}/insights`,
-      { metric: "follower_count", period: "day", since: String(since), until: String(until) },
-      tk
-    );
-    const vals = res.data?.[0]?.values;
-    if (!vals?.length) return { gain: null, windowDays };
-    const gain = vals.reduce((s, v) => s + (typeof v.value === "number" ? v.value : 0), 0);
-    return { gain, windowDays };
-  } catch {
-    return { gain: null, windowDays };
+  const tries = days >= 30 ? [30, 29] : [days];
+  for (const windowDays of tries) {
+    const since = until - windowDays * 86400;
+    try {
+      const res = await get<{ data?: InsightRow[] }>(
+        `${igId}/insights`,
+        { metric: "follower_count", period: "day", since: String(since), until: String(until) },
+        tk
+      );
+      const vals = res.data?.[0]?.values;
+      if (!vals?.length) return { gain: null, windowDays };
+      const gain = vals.reduce((s, v) => s + (typeof v.value === "number" ? v.value : 0), 0);
+      return { gain, windowDays };
+    } catch {
+      continue;
+    }
   }
+  return { gain: null, windowDays: Math.min(days, 30) };
 }
 
 /** Resumo de engajamento da conta no período (curtidas, comentários, seguidores e insights). */
@@ -225,7 +228,7 @@ export async function engagement(handle: string, days = 30, conn?: Conn | null):
 
   const raw: RawEng[] = [];
   let after = "";
-  for (let i = 0; i < 3; i++) {
+  for (let i = 0; i < 5; i++) {
     const media = await get<{ data: RawEng[]; paging?: { cursors?: { after?: string }; next?: string } }>(
       `${igId}/media`,
       { fields: `${FIELDS},like_count,comments_count`, limit: "50", ...(after ? { after } : {}) },

@@ -103,101 +103,125 @@ export default function InstagramEngagement({ clientId, clientName }: { clientId
     if (!win) return;
     const today = new Date().toLocaleDateString("pt-BR");
     const maxKind = Math.max(1, ...stats.byKind.map((x) => x.avg));
-    const gainText = res.followerGain != null
-      ? `${fmtSigned(res.followerGain)} nos últimos ${res.followerWindowDays || Math.min(days, 29)} dias`
-      : `total atual · ${fmt(res.account.mediaCount)} posts`;
 
-    const rows = posts.map((p) => {
-      const cap = (p.caption || "(sem legenda)").replace(/\s+/g, " ").slice(0, 95);
-      return `<tr>
-        <td class="num">${esc(fmtDate(p.timestamp, true))}</td>
-        <td><b>${esc(kindOf(p))}</b></td>
-        <td class="cap">${esc(cap)}${(p.caption || "").length > 95 ? "…" : ""}</td>
-        <td class="num r">${fmt(p.likes)}</td>
-        <td class="num r">${fmt(p.comments)}</td>
-        ${res.hasInsights ? `<td class="num r">${p.reach != null ? fmt(p.reach) : "—"}</td><td class="num r">${p.views != null ? fmt(p.views) : "—"}</td><td class="num r">${p.saved != null ? fmt(p.saved) : "—"}</td><td class="num r">${p.shares != null ? fmt(p.shares) : "—"}</td>` : ""}
-      </tr>`;
+    const postCards = posts.map((p) => {
+      const cap = (p.caption || "(sem legenda)").replace(/\s+/g, " ").slice(0, 88);
+      const metrics = [
+        ["Curtidas", fmt(p.likes)],
+        ["Coment.", fmt(p.comments)],
+        ...(res.hasInsights ? [
+          ["Alcance", p.reach != null ? fmt(p.reach) : "—"],
+          ["Views", p.views != null ? fmt(p.views) : "—"],
+          ["Salvos", p.saved != null ? fmt(p.saved) : "—"],
+          ["Envios", p.shares != null ? fmt(p.shares) : "—"],
+        ] : []),
+      ];
+      return `<article class="post">
+        <div class="post-top">
+          ${p.image ? `<img class="thumb" src="${esc(p.image)}" alt="" referrerpolicy="no-referrer" />` : `<div class="thumb"></div>`}
+          <div class="post-info">
+            <div class="post-meta"><span class="badge">${esc(kindOf(p))}</span><span class="num">${esc(fmtDate(p.timestamp, true))}</span></div>
+            <p class="cap">${esc(cap)}${(p.caption || "").length > 88 ? "…" : ""}</p>
+          </div>
+        </div>
+        <div class="pgrid">${metrics.map(([l, v]) => `<div><span class="pl">${l}</span><b class="pv num">${v}</b></div>`).join("")}</div>
+      </article>`;
     }).join("");
 
     const html = `<!doctype html>
 <html lang="pt-BR">
 <head>
 <meta charset="utf-8" />
-<title>Relatório de Desempenho · ${esc(clientName)} (${days}d)</title>
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>Relatório · ${esc(clientName)} (${days}d)</title>
 <link rel="preconnect" href="https://fonts.googleapis.com" />
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
 <link href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@100..125,400..900&display=swap" rel="stylesheet" />
 <style>
-  @page { size: A4; margin: 10mm; }
+  @page { size: 108mm 192mm; margin: 0; }
   * { box-sizing: border-box; -webkit-print-color-adjust: exact !important; print-color-adjust: exact !important; }
   html, body { margin: 0; padding: 0; background: #0f0d0c; color: #f2ede6; font-family: Archivo, system-ui, sans-serif; }
-  .wrap { max-width: 960px; margin: 0 auto; padding: 28px; }
-  .top { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-bottom: 24px; }
-  .brand { display: flex; align-items: center; gap: 10px; font-weight: 800; font-size: 15px; }
-  .brand img { height: 32px; width: auto; }
-  .meta { font-size: 12px; color: #9b948b; text-align: right; }
-  .btn-print { background: #ff7a00; color: #120c06; border: 0; border-radius: 10px; padding: 9px 16px; font-weight: 700; font-size: 13px; cursor: pointer; }
-  .hero { position: relative; padding: 24px 28px; background: #161412; border: 1px solid #2b2723; border-radius: 16px; overflow: hidden; }
+  body { display: flex; justify-content: center; min-height: 100vh; }
+  .wrap { width: 100%; max-width: 408px; padding: 24px 20px 28px; background: #0f0d0c; }
+  .top { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 18px; }
+  .brand { font-weight: 800; font-size: 14px; letter-spacing: -0.01em; }
+  .brand img { height: 26px; width: auto; display: block; }
+  .meta { font-size: 11px; color: #9b948b; text-align: right; line-height: 1.35; }
+  .btn-print { width: 100%; margin-bottom: 16px; background: #ff7a00; color: #120c06; border: 0; border-radius: 12px; padding: 11px 16px; font-weight: 800; font-size: 13px; cursor: pointer; }
+  .hero { position: relative; padding: 22px 20px; background: #161412; border: 1px solid #2b2723; border-radius: 18px; overflow: hidden; }
   .hero::before, .hero::after { content: ""; position: absolute; inset: 10px; pointer-events: none;
-    background: linear-gradient(#ff7a00 0 0) top left/22px 2px, linear-gradient(#ff7a00 0 0) top left/2px 22px,
-                linear-gradient(#ff7a00 0 0) top right/22px 2px, linear-gradient(#ff7a00 0 0) top right/2px 22px; background-repeat: no-repeat; }
-  .hero::after { background: linear-gradient(#ff7a00 0 0) bottom left/22px 2px, linear-gradient(#ff7a00 0 0) bottom left/2px 22px,
-                linear-gradient(#ff7a00 0 0) bottom right/22px 2px, linear-gradient(#ff7a00 0 0) bottom right/2px 22px; background-repeat: no-repeat; }
-  .eyebrow { color: #ff7a00; font-size: 12px; font-weight: 700; margin: 0; }
-  h1 { margin: 6px 0 0; font-size: 34px; font-weight: 800; font-stretch: 118%; letter-spacing: -0.025em; line-height: 1.05; }
-  .sub { margin: 8px 0 0; font-size: 14px; color: #9b948b; }
-  .kpis { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); margin-top: 18px; background: #161412; border: 1px solid #2b2723; border-radius: 14px; overflow: hidden; }
-  .kpi { padding: 14px 16px; border-right: 1px solid #2b2723; }
-  .kpi:last-child { border-right: 0; }
+    background: linear-gradient(#ff7a00 0 0) top left/20px 2px, linear-gradient(#ff7a00 0 0) top left/2px 20px,
+                linear-gradient(#ff7a00 0 0) top right/20px 2px, linear-gradient(#ff7a00 0 0) top right/2px 20px; background-repeat: no-repeat; }
+  .hero::after { background: linear-gradient(#ff7a00 0 0) bottom left/20px 2px, linear-gradient(#ff7a00 0 0) bottom left/2px 20px,
+                linear-gradient(#ff7a00 0 0) bottom right/20px 2px, linear-gradient(#ff7a00 0 0) bottom right/2px 20px; background-repeat: no-repeat; }
+  .eyebrow { color: #ff7a00; font-size: 11px; font-weight: 700; margin: 0; }
+  h1 { margin: 6px 0 0; font-size: 28px; font-weight: 800; font-stretch: 118%; letter-spacing: -0.025em; line-height: 1.05; }
+  .sub { margin: 8px 0 0; font-size: 13px; color: #9b948b; }
+  .kpis { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin-top: 14px; }
+  .kpi { background: #161412; border: 1px solid #2b2723; border-radius: 14px; padding: 14px; }
+  .kpi.wide { grid-column: span 2; display: flex; align-items: center; justify-content: space-between; gap: 12px; }
   .kpi .lbl { font-size: 11px; font-weight: 600; color: #9b948b; margin: 0; }
-  .kpi .val { font-size: 24px; font-weight: 800; font-stretch: 115%; margin: 4px 0 0; font-variant-numeric: tabular-nums; }
-  .kpi .s { font-size: 11px; color: #9b948b; margin: 4px 0 0; }
-  .card { margin-top: 18px; background: #161412; border: 1px solid #2b2723; border-radius: 14px; padding: 18px 20px; }
-  h2 { margin: 0 0 12px; font-size: 15px; font-weight: 800; }
-  .bars { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; }
-  .bar-top { display: flex; justify-content: space-between; font-size: 12px; margin-bottom: 6px; }
+  .kpi .val { font-size: 26px; font-weight: 800; font-stretch: 115%; margin: 4px 0 0; font-variant-numeric: tabular-nums; line-height: 1.05; }
+  .kpi .s { font-size: 11px; color: #9b948b; margin: 5px 0 0; }
+  .pill { border-radius: 999px; background: rgba(76,212,154,.14); color: #4cd49a; padding: 5px 10px; font-size: 11px; font-weight: 700; white-space: nowrap; }
+  .card { margin-top: 14px; background: #161412; border: 1px solid #2b2723; border-radius: 16px; padding: 16px; break-inside: avoid; }
+  h2 { margin: 0 0 12px; font-size: 14px; font-weight: 800; letter-spacing: -0.01em; }
+  .bars { display: grid; gap: 11px; }
+  .bar-top { display: flex; justify-content: space-between; font-size: 12px; margin-bottom: 5px; }
   .track { height: 7px; border-radius: 999px; background: #2b2723; overflow: hidden; }
   .fill { height: 100%; background: #ff7a00; border-radius: 999px; }
-  table { width: 100%; border-collapse: collapse; font-size: 12px; }
-  th { text-align: left; color: #9b948b; font-weight: 600; padding: 8px 8px; border-bottom: 1px solid #2b2723; }
-  td { padding: 9px 8px; border-bottom: 1px solid #2b2723; vertical-align: top; }
-  tr:last-child td { border-bottom: 0; }
-  .num { font-variant-numeric: tabular-nums; white-space: nowrap; }
-  .r { text-align: right; }
-  .cap { color: #d6cfc7; max-width: 340px; }
-  .foot { margin-top: 18px; font-size: 11px; color: #9b948b; display: flex; justify-content: space-between; }
-  @media print { .no-print { display: none !important; } .wrap { padding: 0; } }
+  .sec-title { margin: 18px 0 10px; font-size: 14px; font-weight: 800; }
+  .posts { display: grid; gap: 10px; }
+  .post { background: #161412; border: 1px solid #2b2723; border-radius: 16px; padding: 14px; break-inside: avoid; }
+  .post-top { display: flex; gap: 12px; align-items: flex-start; }
+  .thumb { width: 52px; height: 65px; border-radius: 8px; object-fit: cover; background: #201d1a; flex-shrink: 0; }
+  .post-info { min-width: 0; flex: 1; }
+  .post-meta { display: flex; align-items: center; gap: 8px; font-size: 11px; color: #9b948b; }
+  .badge { background: rgba(255,122,0,.15); color: #ff7a00; padding: 2px 8px; border-radius: 999px; font-weight: 700; }
+  .cap { margin: 6px 0 0; font-size: 12px; line-height: 1.4; color: #d6cfc7; }
+  .pgrid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px 8px; margin-top: 12px; padding-top: 12px; border-top: 1px solid #2b2723; }
+  .pl { display: block; font-size: 10px; color: #9b948b; font-weight: 600; }
+  .pv { display: block; font-size: 16px; font-weight: 800; margin-top: 2px; }
+  .num { font-variant-numeric: tabular-nums; }
+  .foot { margin-top: 20px; padding-top: 14px; border-top: 1px solid #2b2723; font-size: 10px; color: #9b948b; display: flex; justify-content: space-between; gap: 8px; }
+  @media print { .no-print { display: none !important; } body { display: block; } .wrap { max-width: none; } }
 </style>
 </head>
 <body>
   <div class="wrap">
+    <button class="btn-print no-print" onclick="window.print()">Salvar relatório em PDF</button>
     <div class="top">
       <div class="brand">
         ${agency?.logo_url ? `<img src="${esc(agency.logo_url)}" alt="${esc(agency.name || "AprovaPost")}" />` : `<span>${esc(agency?.name || "AprovaPost")}</span>`}
       </div>
       <div class="meta">
-        <div>Relatório de desempenho · últimos ${days} dias</div>
-        <div>Gerado em ${esc(today)}</div>
+        <div>Últimos ${days} dias</div>
+        <div class="num">${esc(today)}</div>
       </div>
-      <button class="btn-print no-print" onclick="window.print()">Salvar PDF</button>
     </div>
 
     <div class="hero">
       <p class="eyebrow">Resumo do Instagram</p>
       <h1>${esc(clientName)}</h1>
-      <p class="sub">@${esc(res.account.username)} · ${stats.n} ${stats.n === 1 ? "publicação" : "publicações"} nos últimos ${days} dias</p>
+      <p class="sub">@${esc(res.account.username)} · ${stats.n} ${stats.n === 1 ? "publicação" : "publicações"}</p>
     </div>
 
     <div class="kpis">
-      <div class="kpi"><p class="lbl">Seguidores</p><p class="val">${fmt(res.account.followers)}</p><p class="s">${esc(gainText)}</p></div>
-      <div class="kpi"><p class="lbl">Curtidas</p><p class="val">${fmt(stats.likes)}</p><p class="s">média ${stats.n ? fmt(Math.round(stats.likes / stats.n)) : "—"} / post</p></div>
-      <div class="kpi"><p class="lbl">Comentários</p><p class="val">${fmt(stats.comments)}</p><p class="s">média ${stats.n ? fmt(Math.round(stats.comments / stats.n)) : "—"} / post</p></div>
-      <div class="kpi"><p class="lbl">Média por post</p><p class="val">${fmt(stats.avgInt)}</p><p class="s">${stats.rate ? `${stats.rate}% dos seguidores` : "interações / post"}</p></div>
-      <div class="kpi"><p class="lbl">${res.hasInsights ? "Alcance acumulado" : "Posts no período"}</p><p class="val">${res.hasInsights ? fmt(stats.reach) : fmt(stats.n)}</p><p class="s">${res.hasInsights ? `${fmt(stats.saved)} salvos · ${fmt(stats.shares)} envios` : "curtidas + comentários"}</p></div>
+      <div class="kpi wide">
+        <div>
+          <p class="lbl">Novos seguidores (${res.followerGain != null && res.followerWindowDays && res.followerWindowDays < days ? `${res.followerWindowDays}d · limite Meta` : `${days}d`})</p>
+          <p class="val" style="${res.followerGain != null && res.followerGain > 0 ? "color:#4cd49a" : ""}">${res.followerGain != null ? esc(fmtSigned(res.followerGain)) : "—"}</p>
+        </div>
+        <span class="s" style="text-align:right">${fmt(res.account.followers)} no total</span>
+      </div>
+      <div class="kpi"><p class="lbl">Curtidas (${days}d)</p><p class="val">${fmt(stats.likes)}</p><p class="s">média ${stats.n ? fmt(Math.round(stats.likes / stats.n)) : "—"} / post</p></div>
+      <div class="kpi"><p class="lbl">Comentários (${days}d)</p><p class="val">${fmt(stats.comments)}</p><p class="s">média ${stats.n ? fmt(Math.round(stats.comments / stats.n)) : "—"} / post</p></div>
+      <div class="kpi"><p class="lbl">Média / post (${days}d)</p><p class="val">${fmt(stats.avgInt)}</p><p class="s">${stats.rate ? `${stats.rate}% dos seguidores` : "interações / post"}</p></div>
+      <div class="kpi"><p class="lbl">${res.hasInsights ? `Alcance (${days}d)` : `Publicações (${days}d)`}</p><p class="val">${res.hasInsights ? fmt(stats.reach) : fmt(stats.n)}</p><p class="s">${res.hasInsights ? `${fmt(stats.saved)} salvos · ${fmt(stats.shares)} envios` : `nos últimos ${days} dias`}</p></div>
     </div>
 
     <div class="card">
-      <h2>Desempenho médio por formato</h2>
+      <h2>Desempenho por formato</h2>
       <div class="bars">
         ${stats.byKind.map((x) => `
           <div>
@@ -208,22 +232,17 @@ export default function InstagramEngagement({ clientId, clientName }: { clientId
       </div>
     </div>
 
-    <div class="card">
-      <h2>Publicações no período (${posts.length})</h2>
-      ${posts.length ? `
-        <table>
-          <thead><tr><th>Data</th><th>Formato</th><th>Conteúdo</th><th class="r">Curtidas</th><th class="r">Coment.</th>${res.hasInsights ? '<th class="r">Alcance</th><th class="r">Views</th><th class="r">Salvos</th><th class="r">Envios</th>' : ""}</tr></thead>
-          <tbody>${rows}</tbody>
-        </table>
-      ` : `<p style="color:#9b948b;font-size:13px;margin:0">Nenhuma publicação encontrada nos últimos ${days} dias.</p>`}
+    <h2 class="sec-title">Publicações no período (${posts.length})</h2>
+    <div class="posts">
+      ${posts.length ? postCards : `<div class="card"><p class="sub" style="margin:0">Nenhuma publicação encontrada nos últimos ${days} dias.</p></div>`}
     </div>
 
     <div class="foot">
       <span>${esc(agency?.name || "AprovaPost")}</span>
-      <span>Dados oficiais via Meta Graph API</span>
+      <span>Meta Graph API</span>
     </div>
   </div>
-  <script>window.addEventListener("load", () => setTimeout(() => window.print(), 350));</script>
+  <script>window.addEventListener("load", () => setTimeout(() => window.print(), 450));</script>
 </body>
 </html>`;
 
@@ -249,9 +268,12 @@ export default function InstagramEngagement({ clientId, clientName }: { clientId
     );
   }
 
-  const gainLabel = res?.followerGain != null
-    ? `${fmtSigned(res.followerGain)} nos últimos ${res.followerWindowDays || Math.min(days, 29)} dias`
-    : `@${res?.account?.username} · ${fmt(res?.account?.mediaCount ?? 0)} posts`;
+  const followersTotal = fmt(res?.account?.followers ?? 0);
+  const winDays = res?.followerWindowDays || days;
+  const followerValue = res?.followerGain != null ? fmtSigned(res.followerGain) : "—";
+  const followerSub = res?.followerGain != null
+    ? (winDays < days ? `em ${winDays}d (limite Meta) · ${followersTotal} no total` : `${followersTotal} seguidores no total`)
+    : `${followersTotal} no total · requer 100+ seg. e insights`;
 
   return (
     <div className="mt-6 space-y-6">
@@ -270,14 +292,19 @@ export default function InstagramEngagement({ clientId, clientName }: { clientId
         </button>
       </div>
 
-      {/* KPIs */}
+      {/* KPIs do período */}
       <div className="card grid grid-cols-2 overflow-hidden lg:grid-cols-5 [&>*]:border-line [&>*:nth-child(odd)]:border-r lg:[&>*]:border-r lg:[&>*:last-child]:border-r-0 [&>*:nth-child(-n+4)]:border-b lg:[&>*:nth-child(-n+4)]:border-b-0">
-        <Box label="Seguidores" value={fmt(res?.account?.followers ?? 0)} sub={gainLabel} />
+        <Box
+          label={`Seguidores (${winDays < days && res?.followerGain != null ? `${winDays}d` : `${days}d`})`}
+          value={followerValue}
+          sub={followerSub}
+          tone={res?.followerGain != null && res.followerGain > 0 ? "ok" : res?.followerGain != null && res.followerGain < 0 ? "bad" : undefined}
+        />
         <Box label={`Curtidas (${days}d)`} value={fmt(stats.likes)} sub={stats.n ? `média ${fmt(Math.round(stats.likes / stats.n))} / post` : "sem posts no período"} />
         <Box label={`Comentários (${days}d)`} value={fmt(stats.comments)} sub={stats.n ? `média ${fmt(Math.round(stats.comments / stats.n))} / post` : "sem posts no período"} />
-        <Box label="Média por post" value={fmt(stats.avgInt)} sub={stats.rate ? `${stats.rate}% dos seguidores` : "interações por post"} />
+        <Box label={`Média / post (${days}d)`} value={fmt(stats.avgInt)} sub={stats.rate ? `${stats.rate}% dos seguidores` : "interações por post"} />
         <Box
-          label={res?.hasInsights ? "Alcance no período" : "Alcance e novos seguidores"}
+          label={`Alcance (${days}d)`}
           value={res?.hasInsights ? fmt(stats.reach) : "—"}
           sub={res?.hasInsights ? `${fmt(stats.saved)} salvos · ${fmt(stats.shares)} envios` : "precisa de instagram_manage_insights"}
         />
@@ -354,11 +381,12 @@ export default function InstagramEngagement({ clientId, clientName }: { clientId
   );
 }
 
-function Box({ label, value, sub }: { label: string; value: string; sub: string }) {
+function Box({ label, value, sub, tone }: { label: string; value: string; sub: string; tone?: "ok" | "bad" }) {
+  const c = tone === "ok" ? "text-ok" : tone === "bad" ? "text-bad" : "text-ink";
   return (
     <div className="px-4 py-4">
       <p className="text-xs font-semibold text-mute">{label}</p>
-      <p className="title-wide num mt-1 text-[28px]">{value}</p>
+      <p className={`title-wide num mt-1 text-[28px] ${c}`}>{value}</p>
       <p className="mt-1 truncate text-xs text-mute">{sub}</p>
     </div>
   );
