@@ -107,7 +107,9 @@ export default function Shell({ children }: { children: React.ReactNode }) {
         </div>
       </header>
       <main className="mx-auto w-full max-w-6xl flex-1 px-4 py-8 sm:py-10">{children}</main>
-      <div className="mx-auto w-full max-w-6xl px-4 pb-10"><Responsavel /></div>
+      <div className="mx-auto w-full max-w-6xl px-4 pb-8 pt-4">
+        <div className="border-t border-line pt-5"><Responsavel compact /></div>
+      </div>
 
       {/* avisos */}
       <div className="pointer-events-none fixed bottom-4 right-4 z-[70] grid w-[min(360px,calc(100vw-32px))] gap-2" aria-live="polite">
