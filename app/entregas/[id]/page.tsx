@@ -177,6 +177,18 @@ function Editor() {
     setPosts((ps) => ps.map((x) => (x.id === p.id ? { ...x, pins: [] } : x)));
   };
   const [publishingId, setPublishingId] = useState<string | null>(null);
+  // Confere a cada 10 s (até ~6 min) se a publicação em andamento terminou.
+  const watchPublish = async (pid: string) => {
+    for (let i = 0; i < 36; i++) {
+      await new Promise((r) => setTimeout(r, 10_000));
+      const { data: row } = await supabase.from("posts").select("posted,ig_media_id,published_at,publish_error,ig_publish_state,auto_publish").eq("id", pid).maybeSingle();
+      if (!row) return;
+      if (row.posted || row.publish_error || !row.ig_publish_state) {
+        setPosts((ps) => ps.map((x) => (x.id === pid ? { ...x, ...row } : x)));
+        return;
+      }
+    }
+  };
   const publishNow = async (p: Post) => {
     setPublishingId(p.id);
     await flush();
@@ -194,7 +206,13 @@ function Editor() {
         setPosts((ps) => ps.map((x) => (x.id === p.id ? { ...x, publish_error: j.error || "Erro ao publicar." } : x)));
         return;
       }
-      setPosts((ps) => ps.map((x) => (x.id === p.id ? { ...x, posted: true, auto_publish: false, ig_media_id: j.id, published_at: j.publishedAt, publish_error: null } : x)));
+      if (j.status === "pending") {
+        // A Meta ainda está processando: o agendador termina. Acompanha o post até sair.
+        setPosts((ps) => ps.map((x) => (x.id === p.id ? { ...x, ig_publish_state: { stage: "container", startedAt: new Date().toISOString() }, publish_error: null } : x)));
+        void watchPublish(p.id);
+        return;
+      }
+      setPosts((ps) => ps.map((x) => (x.id === p.id ? { ...x, posted: true, auto_publish: false, ig_media_id: j.id, published_at: j.publishedAt, publish_error: null, ig_publish_state: null } : x)));
     } catch (e) {
       const msg = e instanceof Error ? e.message : "Erro ao publicar.";
       setPosts((ps) => ps.map((x) => (x.id === p.id ? { ...x, publish_error: msg } : x)));
@@ -329,7 +347,8 @@ function PostRow({ p, handle, publishing, onPatch, onDelete, onSwap, onUnpin, on
           {p.approval === "aprovado" && <span className="chip bg-ok/10 text-ok">✓ Aprovado pelo cliente</span>}
           {p.approval === "ajuste" && <span className="chip bg-bad/10 text-bad">Ajuste pedido</span>}
           {p.ig_media_id && <span className="chip bg-ok/10 text-ok">Publicado no IG ✓</span>}
-          {!p.ig_media_id && !p.posted && p.auto_publish && p.scheduled_at && <span className="chip bg-accent/15 text-accent">Agendado no IG</span>}
+          {!p.ig_media_id && !p.posted && p.ig_publish_state && <span className="chip bg-accent/15 text-accent" title="A Meta está processando a mídia. O app termina sozinho em 1 ou 2 minutos.">Publicando no IG…</span>}
+          {!p.ig_media_id && !p.posted && !p.ig_publish_state && p.auto_publish && p.scheduled_at && <span className="chip bg-accent/15 text-accent">Agendado no IG</span>}
           {date && <span className="text-xs text-mute">{WEEKDAYS[weekdayOf(date)]}</span>}
           <label className="ml-auto flex items-center gap-1.5 text-xs font-semibold text-mute"><input type="checkbox" checked={p.posted} onChange={(e) => {
             if (e.target.checked) return onPatch(p.id, { posted: true, auto_publish: false });

@@ -1,9 +1,9 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
 import { token } from "@/lib/instagram";
-import { executePostPublish, type PublishRow } from "@/lib/instagram-publish";
+import { executePostPublish, PUBLISH_COLUMNS, type PublishRow } from "@/lib/instagram-publish";
 
-export const maxDuration = 120;
+export const maxDuration = 30;
 
 const URL = process.env.NEXT_PUBLIC_SUPABASE_URL || "https://mabncfdhybsoncqytpzv.supabase.co";
 
@@ -26,15 +26,13 @@ async function run(req: NextRequest) {
 
   const db = createClient(URL, serviceKey, { auth: { persistSession: false } });
   const nowIso = new Date().toISOString();
-  const staleIso = new Date(Date.now() - 5 * 60_000).toISOString();
 
+  // Posts agendados que venceram + publicações que ficaram no meio (Meta ainda processando).
   const { data: due, error } = await db
     .from("posts")
-    .select("id,client_id,kind,caption,video_id,cover_id,media,posted,ig_media_id,publishing_at")
-    .eq("auto_publish", true)
+    .select(PUBLISH_COLUMNS)
     .eq("posted", false)
-    .lte("scheduled_at", nowIso)
-    .or(`publishing_at.is.null,publishing_at.lt.${staleIso}`)
+    .or(`and(auto_publish.eq.true,scheduled_at.lte.${nowIso}),ig_publish_state.not.is.null`)
     .order("scheduled_at", { ascending: true })
     .limit(5);
 
@@ -45,16 +43,21 @@ async function run(req: NextRequest) {
   const { data: clients } = await db.from("clients").select("id,handle").in("id", clientIds);
   const handleById = Object.fromEntries((clients || []).map((c) => [c.id, c.handle as string | null]));
 
-  let published = 0;
+  // Cada chamada trabalha ~8 s no total; o que não terminar continua no minuto seguinte.
+  const t0 = Date.now();
+  let published = 0, pending = 0;
   const errors: { postId: string; error: string }[] = [];
 
-  for (const row of due as PublishRow[]) {
-    const res = await executePostPublish(db, row, handleById[row.client_id] || null, true);
-    if (res.ok) published++;
-    else errors.push({ postId: row.id, error: res.error });
+  for (const row of due as unknown as PublishRow[]) {
+    const left = 8000 - (Date.now() - t0);
+    if (left < 2500) { pending++; continue; }
+    const res = await executePostPublish(db, row, handleById[row.client_id] || null, true, left);
+    if (!res.ok) errors.push({ postId: row.id, error: res.error });
+    else if (res.status === "published") published++;
+    else pending++;
   }
 
-  return NextResponse.json({ processed: due.length, published, errors });
+  return NextResponse.json({ processed: due.length, published, pending, errors });
 }
 
 export async function GET(req: NextRequest) {

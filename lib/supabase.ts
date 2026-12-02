@@ -49,6 +49,7 @@ export type Post = {
   published_at?: string | null;
   ig_media_id?: string | null;
   publish_error?: string | null;
+  ig_publish_state?: { stage: string; startedAt: string } | null; // publicação em andamento na Meta
 };
 
 export type Folders = { videos?: string; capas?: string; conteudos?: string };

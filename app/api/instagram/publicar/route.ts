@@ -1,14 +1,14 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
 import { token } from "@/lib/instagram";
-import { executePostPublish, type PublishRow } from "@/lib/instagram-publish";
+import { executePostPublish, PUBLISH_COLUMNS, type PublishRow } from "@/lib/instagram-publish";
 
-export const maxDuration = 120;
+export const maxDuration = 30;
 
 const URL = process.env.NEXT_PUBLIC_SUPABASE_URL || "https://mabncfdhybsoncqytpzv.supabase.co";
 const KEY = process.env.NEXT_PUBLIC_SUPABASE_KEY || "sb_publishable_sADGJ7FaR7IyrvmNpx641w_rAVb_Fca";
 
-// Publica um post imediatamente no Instagram pela conta conectada no BM 01. Só para membros da equipe.
+// Publica um post agora (ou começa e deixa o agendador terminar) pela conta conectada no BM 01. Só para membros da equipe.
 export async function POST(req: NextRequest) {
   const jwt = req.headers.get("authorization")?.replace(/^Bearer\s+/i, "") || "";
   if (!jwt) return NextResponse.json({ error: "Faça login de novo." }, { status: 401 });
@@ -28,7 +28,7 @@ export async function POST(req: NextRequest) {
 
   const { data: post } = await db
     .from("posts")
-    .select("id,client_id,kind,caption,video_id,cover_id,media,posted,ig_media_id,publishing_at")
+    .select(PUBLISH_COLUMNS)
     .eq("id", postId)
     .maybeSingle();
   if (!post) return NextResponse.json({ error: "Post não encontrado." }, { status: 404 });
@@ -38,5 +38,6 @@ export async function POST(req: NextRequest) {
   const res = await executePostPublish(db, post as PublishRow, client?.handle || null, false);
   if (!res.ok) return NextResponse.json({ error: res.error }, { status: 400 });
 
+  // status "pending": a Meta ainda está processando; o agendador termina em 1–2 min.
   return NextResponse.json(res);
 }

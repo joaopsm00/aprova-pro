@@ -199,18 +199,6 @@ async function resolveDriveVideo(id: string): Promise<string> {
   throw new Error("Vídeo do Drive inacessível para download direto. Confira o compartilhamento ou configure GOOGLE_API_KEY.");
 }
 
-async function waitContainer(creationId: string, maxAttempts = 25, delayMs = 3000) {
-  for (let i = 0; i < maxAttempts; i++) {
-    const st = await get<{ status_code?: string; status?: string }>(creationId, { fields: "status_code,status" });
-    if (st.status_code === "FINISHED" || st.status_code === "PUBLISHED") return;
-    if (st.status_code === "ERROR" || st.status_code === "EXPIRED") {
-      throw new Error(`Meta rejeitou a mídia (${st.status_code}${st.status ? `: ${st.status}` : ""}).`);
-    }
-    await sleep(delayMs);
-  }
-  throw new Error("Tempo esgotado aguardando o processamento da mídia na Meta.");
-}
-
 async function publishContainer(igId: string, creationId: string): Promise<string> {
   for (let attempt = 0; attempt < 2; attempt++) {
     try {
@@ -236,67 +224,111 @@ export type PublishablePost = {
   media: { id: string; name: string }[];
 };
 
-/** Publica um post (estático, carrossel ou reels) direto na conta conectada ao BM 01. */
-export async function publishPost(handle: string, p: PublishablePost): Promise<{ id: string; account: IgAccount }> {
-  if (!token()) throw new Error("META_SYSTEM_TOKEN não configurado.");
+// Estado de uma publicação em andamento (coluna posts.ig_publish_state).
+// A Meta processa a mídia em segundo plano; em vez de esperar parado, guardamos onde parou
+// e cada chamada (botão ou agendador) avança um passo curto.
+export type PublishState = {
+  ig: string;                    // id da conta do Instagram
+  username: string;
+  stage: "children" | "container";
+  children?: string[];           // carrossel: itens criados, aguardando processamento
+  container?: string;            // contêiner final, aguardando processamento
+  startedAt: string;
+};
+
+export type PublishStep =
+  | { done: true; id: string; username: string }
+  | { done: false; state: PublishState };
+
+const MAX_MINUTES = 30;
+
+async function findAccount(handle: string): Promise<IgAccount> {
   const h = clean(handle);
   if (!h) throw new Error("Cliente sem @ cadastrado.");
+  let own = (await accounts()).find((a) => a.username.toLowerCase() === h);
+  if (!own) own = (await accounts(true)).find((a) => a.username.toLowerCase() === h);
+  if (!own) throw new Error(`@${h} não está conectado ao BM 01 (ou sem permissão no token).`);
+  return own;
+}
 
-  let list = await accounts();
-  let own = list.find((a) => a.username.toLowerCase() === h);
-  if (!own) {
-    list = await accounts(true);
-    own = list.find((a) => a.username.toLowerCase() === h);
+async function containerStatus(id: string): Promise<"ready" | "waiting"> {
+  const st = await get<{ status_code?: string; status?: string }>(id, { fields: "status_code,status" });
+  if (st.status_code === "FINISHED" || st.status_code === "PUBLISHED") return "ready";
+  if (st.status_code === "ERROR" || st.status_code === "EXPIRED") {
+    throw new Error(`Meta rejeitou a mídia (${st.status_code}${st.status ? `: ${st.status}` : ""}).`);
   }
-  if (!own) {
-    throw new Error(`@${h} não está conectado ao BM 01 (ou sem permissão no token).`);
-  }
+  return "waiting";
+}
 
+/** Passo 1: envia a mídia para a Meta e devolve o estado. Não espera o processamento. */
+async function startPublish(handle: string, p: PublishablePost): Promise<PublishState> {
+  if (!token()) throw new Error("META_SYSTEM_TOKEN não configurado.");
+  const own = await findAccount(handle);
   const caption = p.caption?.trim() || "";
-  const capParam: Record<string, string> = caption ? { caption } : {};
+  const cap: Record<string, string> = caption ? { caption } : {};
+  const base = { ig: own.id, username: own.username, startedAt: new Date().toISOString() };
 
   if (p.kind === "reels") {
     if (!p.video_id) throw new Error("Reels sem vídeo vinculado.");
     const videoUrl = await resolveDriveVideo(p.video_id);
     const coverUrl = p.cover_id ? await resolveDriveImage(p.cover_id) : null;
-    const params: Record<string, string> = { media_type: "REELS", video_url: videoUrl, share_to_feed: "true", ...capParam };
+    const params: Record<string, string> = { media_type: "REELS", video_url: videoUrl, share_to_feed: "true", ...cap };
     if (coverUrl) params.cover_url = coverUrl;
     const c = await post<{ id: string }>(`${own.id}/media`, params);
-    await waitContainer(c.id, 30, 3000);
-    const id = await publishContainer(own.id, c.id);
-    return { id, account: own };
+    return { ...base, stage: "container", container: c.id };
   }
 
-  if (p.kind === "carrossel") {
-    if (!p.media?.length) throw new Error("Carrossel sem imagens vinculadas.");
-    if (p.media.length === 1) return { id: await publishSingleImage(own.id, p.media[0].id, capParam), account: own };
+  const images = (p.media || []).filter((m) => m?.id);
+  if (!images.length) throw new Error(p.kind === "carrossel" ? "Carrossel sem imagens vinculadas." : "Estático sem arte vinculada.");
 
-    const slides = p.media.slice(0, 10);
-    const childIds: string[] = [];
-    for (const item of slides) {
+  if (p.kind === "carrossel" && images.length > 1) {
+    const children: string[] = [];
+    for (const item of images.slice(0, 10)) {
       const imageUrl = await resolveDriveImage(item.id);
       const child = await post<{ id: string }>(`${own.id}/media`, { image_url: imageUrl, is_carousel_item: "true" });
-      await waitContainer(child.id, 10, 1500);
-      childIds.push(child.id);
+      children.push(child.id);
     }
-    const parent = await post<{ id: string }>(`${own.id}/media`, {
-      media_type: "CAROUSEL",
-      children: childIds.join(","),
-      ...capParam,
-    });
-    await waitContainer(parent.id, 15, 2000);
-    const id = await publishContainer(own.id, parent.id);
-    return { id, account: own };
+    return { ...base, stage: "children", children };
   }
 
-  // estatico
-  if (!p.media?.[0]?.id) throw new Error("Estático sem arte vinculada.");
-  return { id: await publishSingleImage(own.id, p.media[0].id, capParam), account: own };
+  const imageUrl = await resolveDriveImage(images[0].id);
+  const c = await post<{ id: string }>(`${own.id}/media`, { image_url: imageUrl, ...cap });
+  return { ...base, stage: "container", container: c.id };
 }
 
-async function publishSingleImage(igId: string, driveId: string, capParam: Record<string, string>): Promise<string> {
-  const imageUrl = await resolveDriveImage(driveId);
-  const c = await post<{ id: string }>(`${igId}/media`, { image_url: imageUrl, ...capParam });
-  await waitContainer(c.id, 10, 1500);
-  return publishContainer(igId, c.id);
+/** Passo seguinte: confere o processamento e, quando pronto, monta o carrossel ou publica. */
+async function advancePublish(s: PublishState, p: PublishablePost): Promise<PublishStep> {
+  if (Date.now() - new Date(s.startedAt).getTime() > MAX_MINUTES * 60_000) {
+    throw new Error(`A Meta não terminou de processar a mídia em ${MAX_MINUTES} minutos. Tente publicar de novo.`);
+  }
+  if (s.stage === "children") {
+    for (const id of s.children || []) if ((await containerStatus(id)) === "waiting") return { done: false, state: s };
+    const caption = p.caption?.trim() || "";
+    const parent = await post<{ id: string }>(`${s.ig}/media`, {
+      media_type: "CAROUSEL",
+      children: (s.children || []).join(","),
+      ...(caption ? { caption } : {}),
+    });
+    return { done: false, state: { ...s, stage: "container", container: parent.id } };
+  }
+  if (!s.container) throw new Error("Publicação sem contêiner. Tente de novo.");
+  if ((await containerStatus(s.container)) === "waiting") return { done: false, state: s };
+  const id = await publishContainer(s.ig, s.container);
+  return { done: true, id, username: s.username };
+}
+
+/**
+ * Avança a publicação de um post o quanto der dentro de `budgetMs`.
+ * Sem estado, começa do zero. Se o tempo acabar, devolve o estado para continuar depois.
+ */
+export async function publishStep(handle: string, p: PublishablePost, state: PublishState | null, budgetMs = 8000): Promise<PublishStep> {
+  const t0 = Date.now();
+  let s = state ?? (await startPublish(handle, p));
+  for (;;) {
+    const r = await advancePublish(s, p);
+    if (r.done) return r;
+    s = r.state;
+    if (Date.now() - t0 + 2000 > budgetMs) return { done: false, state: s };
+    await sleep(2000);
+  }
 }
