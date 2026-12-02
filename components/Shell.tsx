@@ -4,6 +4,7 @@ import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { supabase } from "@/lib/supabase";
 import Logo, { Mark } from "@/components/Logo";
+import Responsavel from "@/components/Responsavel";
 
 type State = "loading" | "out" | "noaccess" | "ok";
 type Toast = { id: string; text: string; sub: string; href: string; tone: "view" | "ok" | "adj" };
@@ -82,7 +83,7 @@ export default function Shell({ children }: { children: React.ReactNode }) {
   ];
   const askNotify = typeof Notification !== "undefined" && Notification.permission === "default";
   return (
-    <div className="app-dark">
+    <div className="app-dark flex flex-col">
       <header className="sticky top-0 z-20 border-b border-line bg-[#0f0d0c]/85 backdrop-blur-md">
         <div className="mx-auto flex h-14 max-w-6xl items-center gap-x-8 px-4">
           <Link href="/" aria-label="AprovaPost" className="shrink-0"><Logo size="size-7" /></Link>
@@ -105,7 +106,8 @@ export default function Shell({ children }: { children: React.ReactNode }) {
           </div>
         </div>
       </header>
-      <main className="mx-auto max-w-6xl px-4 py-8 sm:py-10">{children}</main>
+      <main className="mx-auto w-full max-w-6xl flex-1 px-4 py-8 sm:py-10">{children}</main>
+      <div className="mx-auto w-full max-w-6xl px-4 pb-10"><Responsavel /></div>
 
       {/* avisos */}
       <div className="pointer-events-none fixed bottom-4 right-4 z-[70] grid w-[min(360px,calc(100vw-32px))] gap-2" aria-live="polite">
