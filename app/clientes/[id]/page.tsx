@@ -5,6 +5,7 @@ import { useEffect, useMemo, useState } from "react";
 import Shell from "@/components/Shell";
 import DeleteButton from "@/components/Confirm";
 import InstagramCard from "@/components/InstagramCard";
+import InstagramEngagement from "@/components/InstagramEngagement";
 import Avatar from "@/components/Avatar";
 import { supabase, type Client, type Delivery, type Post } from "@/lib/supabase";
 import { MONTHS, addDays, dayKey, fmtDate, fmtTime, mondayOf, nextMonthTitle, relDays } from "@/lib/dates";
@@ -31,6 +32,7 @@ function ClientPage() {
   const [notesSaved, setNotesSaved] = useState(true);
   const [month, setMonth] = useState(() => { const d = new Date(); return { y: d.getFullYear(), m: d.getMonth() }; });
   const [copied, setCopied] = useState("");
+  const [tab, setTab] = useState<"geral" | "engajamento">("geral");
 
   useEffect(() => {
     (async () => {
@@ -112,8 +114,23 @@ function ClientPage() {
         </div>
       </div>
 
-      {/* Números */}
-      <div className="mt-6 grid grid-cols-2 gap-3 lg:grid-cols-5">
+      {/* Abas */}
+      <div className="mt-6 flex h-11 gap-6 border-b border-line">
+        {([["geral", "Visão geral"], ["engajamento", "Engajamento"]] as const).map(([k, l]) => (
+          <button key={k} onClick={() => setTab(k)} aria-current={tab === k ? "page" : undefined}
+            className={`relative flex h-full items-center text-sm font-semibold transition-colors ${tab === k ? "text-ink" : "text-mute hover:text-ink"}`}>
+            {l}
+            {tab === k && <span className="absolute inset-x-0 -bottom-px h-0.5 rounded-full bg-accent" />}
+          </button>
+        ))}
+      </div>
+
+      {tab === "engajamento" ? (
+        <InstagramEngagement clientId={c.id} />
+      ) : (
+        <>
+          {/* Números */}
+          <div className="mt-6 grid grid-cols-2 gap-3 lg:grid-cols-5">
         <Stat label="Último post" value={last ? fmtDate(last.scheduled_at) : "—"} sub={last ? `${relDays(last.scheduled_at)} · ${KIND_LABEL[last.kind]}` : "nada publicado ainda"} />
         <Stat label="Próximo post" value={next ? fmtDate(next.scheduled_at) : "—"} sub={next ? `${fmtTime(next.scheduled_at!)} · ${KIND_LABEL[next.kind]}` : "nada agendado"} tone={next ? undefined : "bad"} />
         <Stat label="Planejado até" value={future.length ? fmtDate(future[future.length - 1].scheduled_at) : "—"} sub={`${future.length} post${future.length === 1 ? "" : "s"} pela frente`} />
@@ -249,6 +266,8 @@ function ClientPage() {
           </section>
         </aside>
       </div>
+        </>
+      )}
       {edit && <EditClient c={c} onClose={() => setEdit(false)} onSaved={(n) => { setC(n); setNotes(n.notes || ""); }} onDeleted={() => router.replace("/")} />}
     </>
   );

@@ -37,7 +37,7 @@ export default async function Conectar({ params, searchParams }: Props) {
     );
   }
 
-  const acc = agency?.accent || "#ff7a00";
+  const acc = "#ff7a00";
   const h = client.handle?.replace(/^@/, "");
   const who = agency?.name || "a agência";
   const promises = [
@@ -48,7 +48,7 @@ export default async function Conectar({ params, searchParams }: Props) {
   ];
 
   return (
-    <main className="app-dark min-h-screen" style={{ ["--color-accent" as string]: acc, ["--color-pri" as string]: acc }}>
+    <main className="app-dark min-h-screen">
       <div aria-hidden="true" className="pointer-events-none fixed inset-0"
         style={{ background: `radial-gradient(70% 45% at 50% 0%, ${acc}22, transparent 70%)` }} />
       <div className="relative mx-auto flex min-h-screen max-w-md flex-col px-6 pb-10 pt-8">

@@ -20,7 +20,7 @@ export default function Responsavel({ compact = false }: { compact?: boolean }) 
     return (
       <footer className="space-y-1.5 text-xs text-mute">
         {nav}
-        <p>65.385.402 JOAO PAULO SANTOS MARQUES · CNPJ 65.385.402/0001-05</p>
+        <p>CNPJ 65.385.402/0001-05</p>
       </footer>
     );
   }

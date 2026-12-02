@@ -34,7 +34,7 @@ function Team() {
     const raw = ag.logo_url?.trim() || "";
     const id = fileId(raw);
     const logo = id ? thumb(id, 1000) : raw || null;
-    await supabase.from("agency").update({ name: ag.name, accent: ag.accent, reminders: ag.reminders, logo_url: logo }).eq("id", 1);
+    await supabase.from("agency").update({ name: ag.name, reminders: ag.reminders, logo_url: logo }).eq("id", 1);
     setAg({ ...ag, logo_url: logo });
     setSaved(true); setTimeout(() => setSaved(false), 2000);
   };
@@ -61,8 +61,6 @@ function Team() {
         <label className="label mt-4" htmlFor="al">Logo (link de uma imagem no Drive, fundo transparente)</label>
         <input id="al" className="field" value={ag.logo_url || ""} placeholder="https://drive.google.com/file/d/…" onChange={(e) => setAg({ ...ag, logo_url: e.target.value })} />
         {ag.logo_url && <div className="mt-3 inline-block rounded-lg bg-black p-4"><img src={ag.logo_url} alt="Logo" className="h-12 w-auto" referrerPolicy="no-referrer" /></div>}
-        <label className="label mt-4" htmlFor="ac">Cor de destaque</label>
-        <input id="ac" type="color" className="h-[42px] w-16 rounded-lg border border-line bg-card p-1" value={ag.accent} onChange={(e) => setAg({ ...ag, accent: e.target.value })} />
         <label className="label mt-4" htmlFor="ar">Lembretes padrão</label>
         <textarea id="ar" className="field min-h-32" value={ag.reminders} onChange={(e) => setAg({ ...ag, reminders: e.target.value })} />
         <button className="btn-pri mt-5">{saved ? "Salvo ✓" : "Salvar"}</button>

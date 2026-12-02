@@ -140,6 +140,104 @@ export async function latest(handle: string, n = 3, conn?: Conn | null): Promise
   return { account: { id: b.id, username: b.username, name: b.name, picture: b.profile_picture_url }, posts: (b.media?.data || []).map(toPost), via: "discovery" };
 }
 
+export type IgEngagementPost = IgPost & {
+  likes: number;
+  comments: number;
+  reach?: number;
+  views?: number;
+  saved?: number;
+  shares?: number;
+};
+
+export type IgEngagement = {
+  account: IgAccount & { followers: number; mediaCount: number };
+  posts: IgEngagementPost[];
+  hasInsights: boolean;
+  via: "bm" | "cliente";
+};
+
+type RawEng = Raw & { like_count?: number; comments_count?: number };
+type AccEng = Acc & { followers_count?: number; media_count?: number };
+type InsightRow = { name: string; values?: { value?: number }[] };
+
+async function mediaInsights(mediaId: string, tk: string): Promise<{ ok: true; metrics: Record<string, number> } | { ok: false; denied: boolean }> {
+  for (const metric of ["reach,saved,shares,views", "reach,saved,shares"]) {
+    try {
+      const res = await get<{ data?: InsightRow[] }>(`${mediaId}/insights`, { metric }, tk);
+      const metrics: Record<string, number> = {};
+      for (const row of res.data || []) {
+        const v = row.values?.[0]?.value;
+        if (typeof v === "number") metrics[row.name] = v;
+      }
+      return { ok: true, metrics };
+    } catch (e) {
+      const msg = e instanceof Error ? e.message : "";
+      if (/\(#10\)|#200|permission|instagram_manage_insights/i.test(msg)) return { ok: false, denied: true };
+    }
+  }
+  return { ok: false, denied: false };
+}
+
+/** Resumo de engajamento da conta (curtidas, comentários e insights quando o token tiver permissão). */
+export async function engagement(handle: string, n = 12, conn?: Conn | null): Promise<IgEngagement> {
+  let igId = "";
+  let tk = token();
+  let via: "bm" | "cliente" = "bm";
+
+  if (conn) {
+    igId = conn.igId;
+    tk = conn.token;
+    via = "cliente";
+  } else {
+    const h = clean(handle);
+    if (!h) throw new Error("Cliente sem @ cadastrado.");
+    const list = await accounts();
+    const own = list.find((a) => a.username.toLowerCase() === h);
+    if (!own) throw new Error(`@${h} ainda não está conectado ao BM 01 ou pelo link do cliente.`);
+    igId = own.id;
+  }
+
+  const acc = await get<AccEng>(igId, { fields: "id,username,name,profile_picture_url,followers_count,media_count" }, tk);
+  const media = await get<{ data: RawEng[] }>(
+    `${igId}/media`,
+    { fields: `${FIELDS},like_count,comments_count`, limit: String(n) },
+    tk
+  );
+
+  const posts: IgEngagementPost[] = (media.data || []).map((m) => ({
+    ...toPost(m),
+    likes: m.like_count ?? 0,
+    comments: m.comments_count ?? 0,
+  }));
+
+  let hasInsights = false;
+  if (posts.length) {
+    const first = await mediaInsights(posts[0].id, tk);
+    if (first.ok || !first.denied) {
+      hasInsights = first.ok;
+      if (first.ok) Object.assign(posts[0], first.metrics);
+      const rest = await Promise.all(posts.slice(1).map((p) => mediaInsights(p.id, tk)));
+      rest.forEach((r, idx) => {
+        if (r.ok) {
+          hasInsights = true;
+          Object.assign(posts[idx + 1], r.metrics);
+        }
+      });
+    }
+  }
+
+  return {
+    account: {
+      ...toAcc(acc),
+      followers: acc.followers_count ?? 0,
+      mediaCount: acc.media_count ?? 0,
+    },
+    posts,
+    hasInsights,
+    via,
+  };
+}
+
 /* ---------- Publicação pela Graph API ---------- */
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
