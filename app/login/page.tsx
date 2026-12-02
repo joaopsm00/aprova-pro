@@ -1,4 +1,5 @@
 "use client";
+import Link from "next/link";
 import { Suspense, useEffect, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { supabase } from "@/lib/supabase";
@@ -67,7 +68,7 @@ function Login() {
       <section className="relative hidden overflow-hidden border-r border-line lg:flex lg:flex-col lg:justify-between lg:p-12">
         <div aria-hidden="true" className="pointer-events-none absolute inset-0 opacity-[0.35]"
           style={{ background: "radial-gradient(60% 50% at 30% 60%, rgba(255,122,0,.16), transparent 70%)" }} />
-        <Logo size="size-9" />
+        <Link href="/" aria-label="Ir para o início" className="relative w-fit"><Logo size="size-9" /></Link>
         <div className="viewfinder viewfinder-in relative px-10 py-12" style={{ ["--vf-size" as string]: "34px", ["--vf-width" as string]: "3px" }}>
           <h2 className="title-wide max-w-[13ch] text-[clamp(44px,4.6vw,72px)]">Do roteiro ao post aprovado.</h2>
           <p className="mt-6 max-w-[42ch] text-[17px] leading-relaxed text-mute">O painel da equipe para montar entregas, receber aprovações dos clientes e publicar no Instagram.</p>
@@ -79,7 +80,7 @@ function Login() {
 
       <section className="flex flex-col justify-center px-5 py-12 sm:px-10">
         <div className="mx-auto w-full max-w-sm">
-          <div className="lg:hidden"><Logo size="size-9" /></div>
+          <div className="lg:hidden"><Link href="/" aria-label="Ir para o início" className="inline-block"><Logo size="size-9" /></Link></div>
           <form onSubmit={submit} className="mt-10 lg:mt-0">
             <h1 className="title-wide text-[32px]">{heading}</h1>
             <p className="mt-2 text-mute">{title}</p>
