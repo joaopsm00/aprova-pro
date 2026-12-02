@@ -4,6 +4,7 @@ import { useParams, useRouter } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
 import Shell from "@/components/Shell";
 import DeleteButton from "@/components/Confirm";
+import InstagramCard from "@/components/InstagramCard";
 import { supabase, type Client, type Delivery, type Post } from "@/lib/supabase";
 import { MONTHS, addDays, dayKey, fmtDate, fmtTime, mondayOf, nextMonthTitle, relDays } from "@/lib/dates";
 import { KIND_LABEL, coverOf, thumb } from "@/lib/drive";
@@ -203,6 +204,8 @@ function ClientPage() {
               </ul>
             )}
           </section>
+
+          <InstagramCard clientId={c.id} />
 
           <section className="card p-4">
             <h2 className="font-bold">Formatos · últimos 30 dias</h2>
