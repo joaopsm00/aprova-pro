@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
 import { token } from "@/lib/instagram";
 import { executePostPublish, PUBLISH_COLUMNS, type PublishRow } from "@/lib/instagram-publish";
+import { getConn } from "@/lib/connections";
 
 export const maxDuration = 30;
 
@@ -19,7 +20,6 @@ function authorized(req: NextRequest): boolean {
 async function run(req: NextRequest) {
   if (!process.env.CRON_SECRET) return NextResponse.json({ error: "CRON_SECRET não configurado." }, { status: 500 });
   if (!authorized(req)) return NextResponse.json({ error: "Não autorizado." }, { status: 401 });
-  if (!token()) return NextResponse.json({ error: "META_SYSTEM_TOKEN não configurado." }, { status: 500 });
 
   const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY || "";
   if (!serviceKey) return NextResponse.json({ error: "SUPABASE_SERVICE_ROLE_KEY não configurada." }, { status: 500 });
@@ -51,7 +51,8 @@ async function run(req: NextRequest) {
   for (const row of due as unknown as PublishRow[]) {
     const left = 8000 - (Date.now() - t0);
     if (left < 2500) { pending++; continue; }
-    const res = await executePostPublish(db, row, handleById[row.client_id] || null, true, left);
+    const conn = await getConn(row.client_id);
+    const res = await executePostPublish(db, row, handleById[row.client_id] || null, true, left, conn);
     if (!res.ok) errors.push({ postId: row.id, error: res.error });
     else if (res.status === "published") published++;
     else pending++;

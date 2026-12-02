@@ -1,5 +1,5 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { publishStep, type PublishablePost, type PublishState } from "./instagram";
+import { publishStep, type Conn, type PublishablePost, type PublishState } from "./instagram";
 
 export type PublishRow = PublishablePost & {
   id: string;
@@ -28,7 +28,8 @@ export async function executePostPublish(
   post: PublishRow,
   handle: string | null,
   disableAutoOnError: boolean,
-  budgetMs = 8000
+  budgetMs = 8000,
+  conn: Conn | null = null
 ): Promise<PublishResult> {
   const nowIso = new Date().toISOString();
   const staleIso = new Date(Date.now() - 5 * 60_000).toISOString();
@@ -49,7 +50,7 @@ export async function executePostPublish(
   const state = (claimed.ig_publish_state as PublishState | null) ?? null;
 
   try {
-    const r = await publishStep(handle || "", post, state, budgetMs);
+    const r = await publishStep(handle || "", post, state, budgetMs, conn);
     if (!r.done) {
       await db.from("posts").update({ ig_publish_state: r.state, publishing_at: null }).eq("id", post.id);
       return { ok: true, status: "pending" };

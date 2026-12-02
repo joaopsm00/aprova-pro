@@ -1,5 +1,7 @@
-// Leitura do Instagram pela Graph API da Meta, com o token do usuário do sistema do BM 01.
-// Só roda no servidor (usa META_SYSTEM_TOKEN). Sem o token, tudo devolve "não configurado".
+// Instagram pela Graph API da Meta. Dois jeitos de acessar uma conta:
+// 1) token do usuário do sistema do BM 01 (META_SYSTEM_TOKEN), para contas atribuídas a ele;
+// 2) conexão do próprio cliente pelo login unificado (token por cliente, guardado no banco).
+// Só roda no servidor.
 
 const VERSION = process.env.META_GRAPH_VERSION || "v27.0";
 const GRAPH = `https://graph.facebook.com/${VERSION}`;
@@ -17,16 +19,19 @@ export type IgPost = {
 
 export const token = () => process.env.META_SYSTEM_TOKEN || "";
 
-async function get<T>(path: string, params: Record<string, string> = {}): Promise<T> {
-  const qs = new URLSearchParams({ ...params, access_token: token() });
+/** Conta conectada pelo próprio cliente (login unificado): id da conta + token dela. */
+export type Conn = { igId: string; username: string; token: string };
+
+async function get<T>(path: string, params: Record<string, string> = {}, tk: string = token()): Promise<T> {
+  const qs = new URLSearchParams({ ...params, access_token: tk });
   const r = await fetch(`${GRAPH}/${path}?${qs}`, { cache: "no-store" });
   const j = await r.json().catch(() => ({}));
   if (!r.ok || j.error) throw new Error(j.error?.message || `graph ${r.status}`);
   return j as T;
 }
 
-async function post<T>(path: string, params: Record<string, string> = {}): Promise<T> {
-  const body = new URLSearchParams({ ...params, access_token: token() });
+async function post<T>(path: string, params: Record<string, string> = {}, tk: string = token()): Promise<T> {
+  const body = new URLSearchParams({ ...params, access_token: tk });
   const r = await fetch(`${GRAPH}/${path}`, {
     method: "POST",
     headers: { "Content-Type": "application/x-www-form-urlencoded" },
@@ -104,7 +109,12 @@ const toPost = (m: Raw): IgPost => ({
 
 // Últimos posts de um @. Se a conta estiver no BM, lê direto; senão, usa a descoberta de negócios
 // (funciona para qualquer conta comercial ou de criador pública, a partir de uma conta nossa).
-export async function latest(handle: string, n = 3): Promise<{ account: IgAccount | null; posts: IgPost[]; via: "bm" | "discovery" }> {
+export async function latest(handle: string, n = 3, conn?: Conn | null): Promise<{ account: IgAccount | null; posts: IgPost[]; via: "bm" | "cliente" | "discovery" }> {
+  if (conn) {
+    const a = await get<Acc>(conn.igId, { fields: "id,username,name,profile_picture_url" }, conn.token);
+    const j = await get<{ data: Raw[] }>(`${conn.igId}/media`, { fields: FIELDS, limit: String(n) }, conn.token);
+    return { account: toAcc(a), posts: (j.data || []).map(toPost), via: "cliente" };
+  }
   const h = clean(handle);
   const list = await accounts();
   const own = list.find((a) => a.username.toLowerCase() === h);
@@ -199,10 +209,10 @@ async function resolveDriveVideo(id: string): Promise<string> {
   throw new Error("Vídeo do Drive inacessível para download direto. Confira o compartilhamento ou configure GOOGLE_API_KEY.");
 }
 
-async function publishContainer(igId: string, creationId: string): Promise<string> {
+async function publishContainer(igId: string, creationId: string, tk: string): Promise<string> {
   for (let attempt = 0; attempt < 2; attempt++) {
     try {
-      const res = await post<{ id: string }>(`${igId}/media_publish`, { creation_id: creationId });
+      const res = await post<{ id: string }>(`${igId}/media_publish`, { creation_id: creationId }, tk);
       return res.id;
     } catch (e) {
       const msg = e instanceof Error ? e.message : String(e);
@@ -251,8 +261,8 @@ async function findAccount(handle: string): Promise<IgAccount> {
   return own;
 }
 
-async function containerStatus(id: string): Promise<"ready" | "waiting"> {
-  const st = await get<{ status_code?: string; status?: string }>(id, { fields: "status_code,status" });
+async function containerStatus(id: string, tk: string): Promise<"ready" | "waiting"> {
+  const st = await get<{ status_code?: string; status?: string }>(id, { fields: "status_code,status" }, tk);
   if (st.status_code === "FINISHED" || st.status_code === "PUBLISHED") return "ready";
   if (st.status_code === "ERROR" || st.status_code === "EXPIRED") {
     throw new Error(`Meta rejeitou a mídia (${st.status_code}${st.status ? `: ${st.status}` : ""}).`);
@@ -261,9 +271,9 @@ async function containerStatus(id: string): Promise<"ready" | "waiting"> {
 }
 
 /** Passo 1: envia a mídia para a Meta e devolve o estado. Não espera o processamento. */
-async function startPublish(handle: string, p: PublishablePost): Promise<PublishState> {
-  if (!token()) throw new Error("META_SYSTEM_TOKEN não configurado.");
-  const own = await findAccount(handle);
+async function startPublish(handle: string, p: PublishablePost, conn: Conn | null, tk: string): Promise<PublishState> {
+  if (!tk) throw new Error("Instagram não conectado (sem token).");
+  const own = conn ? { id: conn.igId, username: conn.username } : await findAccount(handle);
   const caption = p.caption?.trim() || "";
   const cap: Record<string, string> = caption ? { caption } : {};
   const base = { ig: own.id, username: own.username, startedAt: new Date().toISOString() };
@@ -274,7 +284,7 @@ async function startPublish(handle: string, p: PublishablePost): Promise<Publish
     const coverUrl = p.cover_id ? await resolveDriveImage(p.cover_id) : null;
     const params: Record<string, string> = { media_type: "REELS", video_url: videoUrl, share_to_feed: "true", ...cap };
     if (coverUrl) params.cover_url = coverUrl;
-    const c = await post<{ id: string }>(`${own.id}/media`, params);
+    const c = await post<{ id: string }>(`${own.id}/media`, params, tk);
     return { ...base, stage: "container", container: c.id };
   }
 
@@ -285,35 +295,35 @@ async function startPublish(handle: string, p: PublishablePost): Promise<Publish
     const children: string[] = [];
     for (const item of images.slice(0, 10)) {
       const imageUrl = await resolveDriveImage(item.id);
-      const child = await post<{ id: string }>(`${own.id}/media`, { image_url: imageUrl, is_carousel_item: "true" });
+      const child = await post<{ id: string }>(`${own.id}/media`, { image_url: imageUrl, is_carousel_item: "true" }, tk);
       children.push(child.id);
     }
     return { ...base, stage: "children", children };
   }
 
   const imageUrl = await resolveDriveImage(images[0].id);
-  const c = await post<{ id: string }>(`${own.id}/media`, { image_url: imageUrl, ...cap });
+  const c = await post<{ id: string }>(`${own.id}/media`, { image_url: imageUrl, ...cap }, tk);
   return { ...base, stage: "container", container: c.id };
 }
 
 /** Passo seguinte: confere o processamento e, quando pronto, monta o carrossel ou publica. */
-async function advancePublish(s: PublishState, p: PublishablePost): Promise<PublishStep> {
+async function advancePublish(s: PublishState, p: PublishablePost, tk: string): Promise<PublishStep> {
   if (Date.now() - new Date(s.startedAt).getTime() > MAX_MINUTES * 60_000) {
     throw new Error(`A Meta não terminou de processar a mídia em ${MAX_MINUTES} minutos. Tente publicar de novo.`);
   }
   if (s.stage === "children") {
-    for (const id of s.children || []) if ((await containerStatus(id)) === "waiting") return { done: false, state: s };
+    for (const id of s.children || []) if ((await containerStatus(id, tk)) === "waiting") return { done: false, state: s };
     const caption = p.caption?.trim() || "";
     const parent = await post<{ id: string }>(`${s.ig}/media`, {
       media_type: "CAROUSEL",
       children: (s.children || []).join(","),
       ...(caption ? { caption } : {}),
-    });
+    }, tk);
     return { done: false, state: { ...s, stage: "container", container: parent.id } };
   }
   if (!s.container) throw new Error("Publicação sem contêiner. Tente de novo.");
-  if ((await containerStatus(s.container)) === "waiting") return { done: false, state: s };
-  const id = await publishContainer(s.ig, s.container);
+  if ((await containerStatus(s.container, tk)) === "waiting") return { done: false, state: s };
+  const id = await publishContainer(s.ig, s.container, tk);
   return { done: true, id, username: s.username };
 }
 
@@ -321,11 +331,14 @@ async function advancePublish(s: PublishState, p: PublishablePost): Promise<Publ
  * Avança a publicação de um post o quanto der dentro de `budgetMs`.
  * Sem estado, começa do zero. Se o tempo acabar, devolve o estado para continuar depois.
  */
-export async function publishStep(handle: string, p: PublishablePost, state: PublishState | null, budgetMs = 8000): Promise<PublishStep> {
+export async function publishStep(handle: string, p: PublishablePost, state: PublishState | null, budgetMs = 8000, conn: Conn | null = null): Promise<PublishStep> {
   const t0 = Date.now();
-  let s = state ?? (await startPublish(handle, p));
+  // Conta conectada pelo cliente usa o token dela; senão, o token do BM.
+  const tk = conn ? conn.token : token();
+  if (state && conn && state.ig !== conn.igId) state = null; // conexão mudou no meio: recomeça
+  let s = state ?? (await startPublish(handle, p, conn, tk));
   for (;;) {
-    const r = await advancePublish(s, p);
+    const r = await advancePublish(s, p, tk);
     if (r.done) return r;
     s = r.state;
     if (Date.now() - t0 + 2000 > budgetMs) return { done: false, state: s };
@@ -334,10 +347,33 @@ export async function publishStep(handle: string, p: PublishablePost, state: Pub
 }
 
 /** Perfil (nome e foto) de um @ que o token enxerga pelo BM. Sem acesso, devolve null. */
-export async function profile(handle: string): Promise<IgAccount | null> {
+export async function profile(handle: string, conn?: Conn | null): Promise<IgAccount | null> {
+  if (conn) return toAcc(await get<Acc>(conn.igId, { fields: "id,username,name,profile_picture_url" }, conn.token));
   const h = clean(handle);
   if (!h || !token()) return null;
   return (await accounts()).find((a) => a.username.toLowerCase() === h)
     ?? (await accounts(true)).find((a) => a.username.toLowerCase() === h)
     ?? null;
+}
+
+/* ---------- Login unificado (o cliente conecta a própria conta) ---------- */
+
+export const META_APP_ID = process.env.META_APP_ID || "3463889443918807";
+
+/** Troca o code do login da Meta pelo token (usuário do sistema de integração do cliente). */
+export async function exchangeCode(code: string, redirectUri: string): Promise<{ token: string; expiresAt: string | null }> {
+  const secret = process.env.META_APP_SECRET;
+  if (!secret) throw new Error("META_APP_SECRET não configurado.");
+  const qs = new URLSearchParams({ client_id: META_APP_ID, client_secret: secret, redirect_uri: redirectUri, code });
+  const r = await fetch(`${GRAPH}/oauth/access_token?${qs}`, { cache: "no-store" });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok || !j.access_token) throw new Error(j.error?.message || "A Meta não devolveu o acesso.");
+  const expiresAt = j.expires_in ? new Date(Date.now() + Number(j.expires_in) * 1000).toISOString() : null;
+  return { token: j.access_token, expiresAt };
+}
+
+/** Contas do Instagram que o cliente compartilhou no login. */
+export async function sharedAccounts(tk: string): Promise<IgAccount[]> {
+  const j = await get<{ data: Acc[] }>("me/assigned_instagram_accounts", { fields: "id,username,name,profile_picture_url", limit: "100" }, tk);
+  return (j.data || []).filter((a) => a.username).map(toAcc);
 }

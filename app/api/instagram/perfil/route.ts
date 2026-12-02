@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
 import { profile, token } from "@/lib/instagram";
 import { saveAvatar } from "@/lib/avatar";
+import { getConn } from "@/lib/connections";
 
 // Nome e foto do perfil de um @ conectado ao BM. Só para a equipe.
 // GET /api/instagram/perfil?handle=<@>[&client=<id>]  (com client, também salva a foto no cliente)
@@ -18,12 +19,13 @@ export async function GET(req: NextRequest) {
   const { data: m } = await db.from("members").select("user_id").eq("user_id", u.user.id).maybeSingle();
   if (!m) return NextResponse.json({ error: "sem acesso" }, { status: 403 });
 
-  if (!token()) return NextResponse.json({ configured: false, found: false });
   const handle = req.nextUrl.searchParams.get("handle") || "";
   const clientId = req.nextUrl.searchParams.get("client") || "";
+  const conn = clientId ? await getConn(clientId) : null;
+  if (!token() && !conn) return NextResponse.json({ configured: false, found: false });
 
   try {
-    const p = await profile(handle);
+    const p = await profile(handle, conn);
     if (!p) return NextResponse.json({ configured: true, found: false });
     let avatar_url: string | null = null;
     if (clientId && p.picture) {

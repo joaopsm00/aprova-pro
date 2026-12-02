@@ -5,7 +5,7 @@ import { fmtDate, relDays } from "@/lib/dates";
 import ConnectInstagram from "@/components/ConnectInstagram";
 
 type IgPost = { id: string; type: string; product?: string; caption: string | null; image: string | null; permalink: string; timestamp: string };
-type Res = { configured: boolean; account?: { username: string; picture?: string } | null; posts?: IgPost[]; via?: "bm" | "discovery"; error?: string };
+type Res = { configured: boolean; account?: { username: string; picture?: string } | null; posts?: IgPost[]; via?: "bm" | "cliente" | "discovery"; error?: string; loginReady?: boolean };
 
 const label = (p: IgPost) => (p.product === "REELS" ? "Reels" : p.type === "CAROUSEL_ALBUM" ? "Carrossel" : p.type === "VIDEO" ? "Vídeo" : "Estático");
 
@@ -28,12 +28,12 @@ export default function InstagramCard({ clientId, handle }: { clientId: string; 
   if (!r.configured) return (
     <section className="card p-4">
       <h2 className="font-bold">No Instagram</h2>
-      <p className="mt-2 text-sm text-mute">Ainda não conectado. Quando o token do BM estiver na Vercel, o último post real aparece aqui.</p>
+      <p className="mt-2 text-sm text-mute">Instagram ainda não configurado neste ambiente.</p>
     </section>
   );
 
   const [last, ...rest] = r.posts || [];
-  const connected = r.via === "bm";
+  const connected = (r.via === "bm" || r.via === "cliente") && !r.error;
   const modal = connecting && handle && (
     <div className="fixed inset-0 z-50 grid place-items-center overflow-y-auto bg-black/40 p-4" onClick={() => setConnecting(false)}>
       <div className="card w-full max-w-lg p-6" onClick={(e) => e.stopPropagation()}>
