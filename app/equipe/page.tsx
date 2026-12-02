@@ -54,7 +54,7 @@ function Team() {
   return (
     <div className="grid gap-8 lg:grid-cols-2">
       <form className="card p-6" onSubmit={saveAg}>
-        <h1 className="text-2xl font-extrabold tracking-tight">Marca da agência</h1>
+        <h1 className="title-wide text-[32px]">Marca da agência</h1>
         <p className="text-sm text-mute">Aparece na apresentação que o cliente recebe.</p>
         <label className="label mt-5" htmlFor="an">Nome</label>
         <input id="an" className="field" value={ag.name} onChange={(e) => setAg({ ...ag, name: e.target.value })} />

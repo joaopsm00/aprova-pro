@@ -96,7 +96,7 @@ function ClientPage() {
       <div className="mt-3 flex flex-wrap items-center gap-4">
         <span className="grid size-16 shrink-0 place-items-center rounded-full text-2xl font-bold text-white" style={{ background: c.color }}>{c.name.trim()[0]}</span>
         <div className="min-w-0 flex-1">
-          <h1 className="text-[34px] font-extrabold leading-tight tracking-tight">{c.name}</h1>
+          <h1 className="title-wide text-[clamp(30px,4.4vw,44px)]">{c.name}</h1>
           <p className="flex flex-wrap gap-x-3 text-sm text-mute">
             {handle ? <a className="font-semibold text-ink hover:underline" href={`https://instagram.com/${handle}`} target="_blank" rel="noopener">@{handle} ↗</a> : <span>sem @</span>}
             <span>{dels.length} entrega{dels.length === 1 ? "" : "s"}</span>
