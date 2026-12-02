@@ -44,6 +44,12 @@ export type Post = {
   approval: "pendente" | "aprovado" | "ajuste";
   approval_note: string | null;
   pins?: string[];
+  auto_publish?: boolean;
+  publishing_at?: string | null;
+  published_at?: string | null;
+  ig_media_id?: string | null;
+  publish_error?: string | null;
+  ig_publish_state?: { stage: string; startedAt: string } | null; // publicação em andamento na Meta
 };
 
 export type Folders = { videos?: string; capas?: string; conteudos?: string };

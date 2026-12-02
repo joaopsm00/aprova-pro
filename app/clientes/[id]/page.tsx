@@ -4,6 +4,8 @@ import { useParams, useRouter } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
 import Shell from "@/components/Shell";
 import DeleteButton from "@/components/Confirm";
+import InstagramCard from "@/components/InstagramCard";
+import Avatar from "@/components/Avatar";
 import { supabase, type Client, type Delivery, type Post } from "@/lib/supabase";
 import { MONTHS, addDays, dayKey, fmtDate, fmtTime, mondayOf, nextMonthTitle, relDays } from "@/lib/dates";
 import { KIND_LABEL, coverOf, thumb } from "@/lib/drive";
@@ -94,7 +96,7 @@ function ClientPage() {
 
       {/* Cabeçalho */}
       <div className="mt-3 flex flex-wrap items-center gap-4">
-        <span className="grid size-16 shrink-0 place-items-center rounded-full text-2xl font-bold text-white" style={{ background: c.color }}>{c.name.trim()[0]}</span>
+        <Avatar name={c.name} color={c.color} url={c.avatar_url} className="size-16 text-2xl" />
         <div className="min-w-0 flex-1">
           <h1 className="title-wide text-[clamp(30px,4.4vw,44px)]">{c.name}</h1>
           <p className="flex flex-wrap gap-x-3 text-sm text-mute">
@@ -203,6 +205,8 @@ function ClientPage() {
               </ul>
             )}
           </section>
+
+          <InstagramCard clientId={c.id} handle={c.handle} />
 
           <section className="card p-4">
             <h2 className="font-bold">Formatos · últimos 30 dias</h2>
