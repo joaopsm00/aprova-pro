@@ -43,6 +43,7 @@ export type Post = {
   posted: boolean;
   approval: "pendente" | "aprovado" | "ajuste";
   approval_note: string | null;
+  pins?: string[];
 };
 
 export type Folders = { videos?: string; capas?: string; conteudos?: string };

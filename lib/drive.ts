@@ -98,3 +98,37 @@ export const KIND_LABEL: Record<Kind, string> = { reels: "REELS", estatico: "EST
 export function coverOf(p: { kind: Kind; cover_id: string | null; video_id: string | null; media: Media[] }) {
   return p.cover_id || p.media?.[0]?.id || p.video_id || null;
 }
+
+/* ---------- Trocas manuais (videomaker/designer numerou errado) ---------- */
+export type Group = "video" | "cover" | "asset";
+export const GROUP_FIELDS: Record<Group, ("video_id" | "cover_id" | "media" | "folder_id")[]> = {
+  video: ["video_id"],
+  cover: ["cover_id"],
+  asset: ["media", "cover_id", "folder_id"],
+};
+export const groupsOf = (k: Kind): Group[] => (k === "reels" ? ["video", "cover"] : ["asset"]);
+type FileFields = { video_id: string | null; cover_id: string | null; media: Media[]; folder_id: string | null };
+const keyOf = (g: Group, p: FileFields) =>
+  g === "video" ? p.video_id : g === "cover" ? p.cover_id : p.folder_id || p.media?.[0]?.id || null;
+
+/**
+ * Aplica as trocas manuais sobre o que veio do Drive: o post travado mantém o arquivo escolhido,
+ * e o post que receberia esse arquivo pelo número fica com o que o travado receberia (troca).
+ */
+export function keepPins(planned: Planned[], existing: (FileFields & { kind: Kind; number: number; pins?: string[] | null })[]) {
+  const byKey = (k: Kind, n: number) => planned.find((p) => p.kind === k && p.number === n);
+  for (const ex of existing) {
+    for (const g of (ex.pins || []) as Group[]) {
+      if (!groupsOf(ex.kind).includes(g)) continue;
+      const mine = byKey(ex.kind, ex.number);
+      const want = keyOf(g, ex);
+      if (!mine || !want) continue;
+      const holder = planned.find((p) => p !== mine && p.kind === ex.kind && keyOf(g, p) === want &&
+        !(existing.find((e) => e.kind === p.kind && e.number === p.number)?.pins || []).includes(g));
+      const fields = GROUP_FIELDS[g];
+      if (holder) for (const f of fields) (holder as Record<string, unknown>)[f] = (mine as Record<string, unknown>)[f];
+      for (const f of fields) (mine as Record<string, unknown>)[f] = (ex as Record<string, unknown>)[f];
+    }
+  }
+  return planned;
+}

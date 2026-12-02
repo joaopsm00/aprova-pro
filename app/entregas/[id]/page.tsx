@@ -6,7 +6,7 @@ import Shell, { eventText } from "@/components/Shell";
 import DeleteButton from "@/components/Confirm";
 import ImportCronograma from "@/components/ImportCronograma";
 import { supabase, type Client, type Delivery, type Folders, type Kind, type Post } from "@/lib/supabase";
-import { KIND_LABEL, coverOf, folderId, folderUrl, plan, thumb, viewUrl, type Entry } from "@/lib/drive";
+import { KIND_LABEL, GROUP_FIELDS, coverOf, folderId, folderUrl, groupsOf, keepPins, plan, thumb, viewUrl, type Entry, type Group } from "@/lib/drive";
 import { WEEKDAYS, weekdayOf, addDays, dayKey, ddmm, fmtDate, localParts, mondayOf, relTime, toIso } from "@/lib/dates";
 
 const KIND_ORDER: Record<Kind, number> = { reels: 0, carrossel: 1, estatico: 2 };
@@ -35,6 +35,7 @@ function Editor() {
   const pending = useRef<Record<string, Partial<Post>>>({});
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [dirty, setDirty] = useState(false);
+  const [swapping, setSwapping] = useState<Post | null>(null);
   const [saving, setSaving] = useState<"" | "saving" | "saved" | "error">("");
 
   useEffect(() => {
@@ -122,7 +123,10 @@ function Editor() {
         setSync((s) => ({ ...s, msg: `Lendo carrossel "${f.name}"…` }));
         subs[f.id] = await listFolder(f.id);
       }
-      const { posts: planned, notes } = plan(v, cp, ct, subs);
+      const { posts: fresh, notes } = plan(v, cp, ct, subs);
+      // trocas feitas à mão continuam valendo
+      const { data: cur } = await supabase.from("posts").select("kind,number,video_id,cover_id,media,folder_id,pins").eq("delivery_id", id);
+      const planned = keepPins(fresh, (cur as Post[]) || []);
       if (!planned.length) { setSync({ busy: false, msg: "Não achei vídeos nem imagens nessas pastas. Confira se os links estão certos e compartilhados.", notes, err: true }); return; }
       const rows = planned.map((p) => ({ ...p, delivery_id: id, client_id: d!.client_id }));
       const { error } = await supabase.from("posts").upsert(rows, { onConflict: "delivery_id,kind,number" });
@@ -156,6 +160,21 @@ function Editor() {
     delete pending.current[pid];
     setPosts((ps) => ps.filter((p) => p.id !== pid));
     await supabase.from("posts").delete().eq("id", pid);
+  };
+  // troca os arquivos de dois posts do mesmo tipo e trava a escolha
+  const swap = async (a: Post, b: Post, g: Group) => {
+    await flush();
+    const fa: Record<string, unknown> = {}, fb: Record<string, unknown> = {};
+    for (const f of GROUP_FIELDS[g]) { fa[f] = b[f]; fb[f] = a[f]; }
+    const pin = (p: Post) => Array.from(new Set([...(p.pins || []), g]));
+    const pa = { ...fa, pins: pin(a) }, pb = { ...fb, pins: pin(b) };
+    await Promise.all([supabase.from("posts").update(pa).eq("id", a.id), supabase.from("posts").update(pb).eq("id", b.id)]);
+    setPosts((ps) => ps.map((p) => (p.id === a.id ? { ...p, ...pa } as Post : p.id === b.id ? { ...p, ...pb } as Post : p)));
+    setSwapping(null);
+  };
+  const unpin = async (p: Post) => {
+    await supabase.from("posts").update({ pins: [] }).eq("id", p.id);
+    setPosts((ps) => ps.map((x) => (x.id === p.id ? { ...x, pins: [] } : x)));
   };
   const delDelivery = async () => { await supabase.from("deliveries").delete().eq("id", id); router.replace(`/clientes/${d!.client_id}`); };
 
@@ -243,7 +262,7 @@ function Editor() {
         </div>
         {posts.length > 0 && <MiniCal posts={posts} />}
         <div className="mt-4 grid gap-3">
-          {posts.map((p) => <PostRow key={p.id} p={p} onPatch={patchPost} onDelete={delPost} />)}
+          {posts.map((p) => <PostRow key={p.id} p={p} onPatch={patchPost} onDelete={delPost} onSwap={() => setSwapping(p)} onUnpin={() => unpin(p)} />)}
         </div>
       </section>
 
@@ -253,12 +272,13 @@ function Editor() {
         <textarea aria-label="Lembretes" className="field mt-3 min-h-28" placeholder={agencyRem} value={d.reminders ?? ""} onChange={(e) => setD({ ...d, reminders: e.target.value })} onBlur={(e) => saveDelivery({ reminders: e.target.value || null })} />
         <p className="mt-1 text-xs text-mute">Em branco, usa o texto padrão da agência (Equipe e marca).</p>
       </section>
+      {swapping && <SwapModal p={swapping} posts={posts} onPick={swap} onClose={() => setSwapping(null)} />}
 
     </>
   );
 }
 
-function PostRow({ p, onPatch, onDelete }: { p: Post; onPatch: (id: string, patch: Partial<Post>) => void; onDelete: (id: string) => void }) {
+function PostRow({ p, onPatch, onDelete, onSwap, onUnpin }: { p: Post; onPatch: (id: string, patch: Partial<Post>) => void; onDelete: (id: string) => void; onSwap: () => void; onUnpin: () => void }) {
   const { date, time } = localParts(p.scheduled_at);
   const [open, setOpen] = useState(false);
   const cv = coverOf(p);
@@ -286,6 +306,8 @@ function PostRow({ p, onPatch, onDelete }: { p: Post; onPatch: (id: string, patc
         </div>
         <div className="mt-2 flex flex-wrap gap-4 text-xs font-semibold">
           <button className="text-mute hover:text-ink" onClick={() => setOpen(!open)}>{open ? "Fechar legenda" : p.caption ? "Editar legenda ✓" : "Adicionar legenda"}</button>
+          <button className="text-mute hover:text-ink" onClick={onSwap}>{p.kind === "reels" ? "Trocar vídeo ou capa" : "Trocar arte"}</button>
+          {!!p.pins?.length && <button className="text-accent hover:underline" onClick={onUnpin} title="Na próxima leitura do Drive, volta a seguir o número do arquivo">Trocado à mão · desfazer</button>}
           <DeleteButton label="Apagar post" className="inline-flex items-center gap-1 text-mute hover:text-bad" title={`Apagar ${KIND_LABEL[p.kind]} ${p.number}?`}
             detail="O post sai desta entrega e do link do cliente. O arquivo no Drive não é tocado. Se ler as pastas de novo, ele volta." onConfirm={() => onDelete(p.id)} />
         </div>
@@ -296,6 +318,43 @@ function PostRow({ p, onPatch, onDelete }: { p: Post; onPatch: (id: string, patc
           </div>
         )}
         {open && <textarea aria-label="Legenda" className="field mt-2 min-h-24" value={p.caption || ""} onChange={(e) => onPatch(p.id, { caption: e.target.value })} />}
+      </div>
+    </div>
+  );
+}
+
+function SwapModal({ p, posts, onPick, onClose }: { p: Post; posts: Post[]; onPick: (a: Post, b: Post, g: Group) => Promise<void>; onClose: () => void }) {
+  const groups = groupsOf(p.kind);
+  const [g, setG] = useState<Group>(groups[0]);
+  const [busy, setBusy] = useState(false);
+  const others = posts.filter((x) => x.kind === p.kind && x.id !== p.id).sort((a, b) => a.number - b.number);
+  const img = (x: Post) => (g === "video" ? x.video_id : g === "cover" ? x.cover_id : coverOf(x));
+  const label = { video: "Vídeo", cover: "Capa", asset: "Arte" } as const;
+  return (
+    <div className="fixed inset-0 z-50 grid place-items-center bg-black/60 p-4" onClick={onClose} role="dialog" aria-modal="true">
+      <div className="card max-h-[85vh] w-full max-w-2xl overflow-y-auto p-6" onClick={(e) => e.stopPropagation()}>
+        <h2 className="text-lg font-bold">{KIND_LABEL[p.kind]} {p.number}{p.title ? ` · ${p.title}` : ""}</h2>
+        <p className="mt-1 text-sm text-mute">Escolha o post que está com o arquivo certo. Os dois trocam entre si, e a troca continua valendo quando ler o Drive de novo.</p>
+        {groups.length > 1 && (
+          <div className="mt-4 flex gap-1">
+            {groups.map((x) => <button key={x} onClick={() => setG(x)} className={`rounded-lg px-3 py-1.5 text-sm font-semibold ${g === x ? "bg-accent text-black" : "text-mute hover:text-ink"}`}>Trocar {label[x].toLowerCase()}</button>)}
+          </div>
+        )}
+        <div className="mt-4 grid grid-cols-3 gap-3 sm:grid-cols-4">
+          <div className="opacity-60">
+            <span className="block aspect-[3/4] overflow-hidden rounded-md bg-line ring-2 ring-accent">{img(p) && <img src={thumb(img(p)!, 300)} alt="" className="size-full object-cover" referrerPolicy="no-referrer" />}</span>
+            <span className="mt-1 block text-xs font-semibold">Atual · {KIND_LABEL[p.kind]} {p.number}</span>
+          </div>
+          {others.map((x) => (
+            <button key={x.id} disabled={busy} onClick={async () => { setBusy(true); await onPick(p, x, g); }} className="text-left hover:opacity-80 disabled:opacity-40">
+              <span className="block aspect-[3/4] overflow-hidden rounded-md bg-line">{img(x) && <img src={thumb(img(x)!, 300)} alt="" className="size-full object-cover" referrerPolicy="no-referrer" loading="lazy" />}</span>
+              <span className="mt-1 block truncate text-xs font-semibold">{label[g]} do {KIND_LABEL[x.kind]} {x.number}</span>
+              {x.title && <span className="block truncate text-[11px] text-mute">{x.title}</span>}
+            </button>
+          ))}
+        </div>
+        {!others.length && <p className="mt-4 text-sm text-mute">Não há outro {KIND_LABEL[p.kind]} nesta entrega para trocar.</p>}
+        <div className="mt-6 flex justify-end"><button className="btn" onClick={onClose}>Fechar</button></div>
       </div>
     </div>
   );
