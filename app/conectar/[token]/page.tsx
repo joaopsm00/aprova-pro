@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import { serviceDb } from "@/lib/connections";
+import { fbLoginReady, igLoginReady, serviceDb } from "@/lib/connections";
 
 // Página que o cliente abre para conectar o próprio Instagram (login unificado da Meta).
 // Mostra só nome e foto do cliente e da agência; nunca dados internos.
@@ -40,12 +40,21 @@ export default async function Conectar({ params, searchParams }: Props) {
   const acc = "#ff7a00";
   const h = client.handle?.replace(/^@/, "");
   const who = agency?.name || "a agência";
-  const promises = [
-    "Você entra pela página da própria Meta, com Facebook ou Instagram.",
-    "Escolhe qual Instagram compartilhar. Só ele.",
-    "A agência não recebe sua senha nem acesso a anúncios ou pagamentos.",
-    "Dá para desconectar quando quiser, nas configurações da Meta.",
-  ];
+  const ig = igLoginReady();
+  const fb = fbLoginReady();
+  const promises = ig
+    ? [
+        "Você entra pela página oficial do Instagram, com o login da conta.",
+        "A senha fica no Instagram: o AprovaPost não vê nem guarda.",
+        "O acesso é só para publicar e ler os posts e números da conta.",
+        "Dá para remover quando quiser, no Instagram em Configurações → Apps e sites.",
+      ]
+    : [
+        "Você entra pela página da própria Meta, com Facebook ou Instagram.",
+        "Escolhe qual Instagram compartilhar. Só ele.",
+        "A agência não recebe sua senha nem acesso a anúncios ou pagamentos.",
+        "Dá para desconectar quando quiser, nas configurações da Meta.",
+      ];
 
   return (
     <main className="app-dark min-h-screen">
@@ -95,7 +104,9 @@ export default async function Conectar({ params, searchParams }: Props) {
               ))}
             </ul>
 
-            <a href={`/api/instagram/login?t=${token}`} className="btn-pri mt-9 min-h-13 w-full rounded-xl text-[16px]">Conectar com a Meta</a>
+            {ig && <a href={`/api/instagram/ig-login?t=${token}`} className="btn-pri mt-9 min-h-13 w-full rounded-xl text-[16px]">Entrar com Instagram</a>}
+            {fb && <a href={`/api/instagram/login?t=${token}`} className={`${ig ? "btn mt-3" : "btn-pri mt-9"} min-h-13 w-full rounded-xl text-[16px]`}>{ig ? "Prefiro conectar pelo Facebook" : "Conectar com a Meta"}</a>}
+            {!ig && !fb && <p className="mt-9 text-center text-sm text-mute">A conexão ainda não está liberada. Avise a agência.</p>}
             <p className="mt-3 text-center text-xs text-mute">O Instagram precisa ser conta comercial ou de criador.</p>
           </section>
         )}

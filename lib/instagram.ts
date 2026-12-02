@@ -1,10 +1,15 @@
 // Instagram pela Graph API da Meta. Dois jeitos de acessar uma conta:
 // 1) token do usuário do sistema do BM 01 (META_SYSTEM_TOKEN), para contas atribuídas a ele;
-// 2) conexão do próprio cliente pelo login unificado (token por cliente, guardado no banco).
+// 2) conexão por cliente (token guardado no banco): login unificado da Meta (Facebook)
+//    ou login do Instagram (usuário e senha do Instagram, sem BM nem Página).
 // Só roda no servidor.
 
 const VERSION = process.env.META_GRAPH_VERSION || "v27.0";
 const GRAPH = `https://graph.facebook.com/${VERSION}`;
+// Token do login do Instagram (Business Login) começa com "IG" e fala com graph.instagram.com.
+const IG_GRAPH = `https://graph.instagram.com/${VERSION}`;
+export const isIgToken = (tk: string) => tk.startsWith("IG");
+const host = (tk: string) => (isIgToken(tk) ? IG_GRAPH : GRAPH);
 
 export type IgAccount = { id: string; username: string; name?: string; picture?: string };
 export type IgPost = {
@@ -24,7 +29,7 @@ export type Conn = { igId: string; username: string; token: string };
 
 async function get<T>(path: string, params: Record<string, string> = {}, tk: string = token()): Promise<T> {
   const qs = new URLSearchParams({ ...params, access_token: tk });
-  const r = await fetch(`${GRAPH}/${path}?${qs}`, { cache: "no-store" });
+  const r = await fetch(`${host(tk)}/${path}?${qs}`, { cache: "no-store" });
   const j = await r.json().catch(() => ({}));
   if (!r.ok || j.error) throw new Error(j.error?.message || `graph ${r.status}`);
   return j as T;
@@ -32,7 +37,7 @@ async function get<T>(path: string, params: Record<string, string> = {}, tk: str
 
 async function post<T>(path: string, params: Record<string, string> = {}, tk: string = token()): Promise<T> {
   const body = new URLSearchParams({ ...params, access_token: tk });
-  const r = await fetch(`${GRAPH}/${path}`, {
+  const r = await fetch(`${host(tk)}/${path}`, {
     method: "POST",
     headers: { "Content-Type": "application/x-www-form-urlencoded" },
     body: body.toString(),
@@ -518,4 +523,57 @@ export async function exchangeCode(code: string, redirectUri: string): Promise<{
 export async function sharedAccounts(tk: string): Promise<IgAccount[]> {
   const j = await get<{ data: Acc[] }>("me/assigned_instagram_accounts", { fields: "id,username,name,profile_picture_url", limit: "100" }, tk);
   return (j.data || []).filter((a) => a.username).map(toAcc);
+}
+
+
+/* ---------- Login do Instagram (Business Login for Instagram) ---------- */
+// O usuário entra com o login e a senha do próprio Instagram. Não precisa de BM nem de Página.
+// Em Acesso Padrão, só funciona para contas adicionadas como "Testador do Instagram" no app.
+
+export const IG_APP_ID = () => process.env.INSTAGRAM_APP_ID || "";
+const IG_SECRET = () => process.env.INSTAGRAM_APP_SECRET || "";
+export const IG_SCOPES = "instagram_business_basic,instagram_business_content_publish,instagram_business_manage_insights";
+
+/** Troca o code do login do Instagram por um token longo (60 dias). */
+export async function igExchangeCode(code: string, redirectUri: string): Promise<{ token: string; expiresAt: string | null }> {
+  if (!IG_APP_ID() || !IG_SECRET()) throw new Error("INSTAGRAM_APP_ID / INSTAGRAM_APP_SECRET não configurados.");
+  const body = new URLSearchParams({
+    client_id: IG_APP_ID(),
+    client_secret: IG_SECRET(),
+    grant_type: "authorization_code",
+    redirect_uri: redirectUri,
+    code: code.replace(/#_$/, ""),
+  });
+  const r = await fetch("https://api.instagram.com/oauth/access_token", {
+    method: "POST",
+    headers: { "Content-Type": "application/x-www-form-urlencoded" },
+    body: body.toString(),
+    cache: "no-store",
+  });
+  const j = await r.json().catch(() => ({}));
+  const short: string | undefined = j.access_token || j.data?.[0]?.access_token;
+  if (!r.ok || !short) throw new Error(j.error_message || j.error?.message || "O Instagram não devolveu o acesso.");
+
+  const qs = new URLSearchParams({ grant_type: "ig_exchange_token", client_secret: IG_SECRET(), access_token: short });
+  const r2 = await fetch(`https://graph.instagram.com/access_token?${qs}`, { cache: "no-store" });
+  const j2 = await r2.json().catch(() => ({}));
+  if (!r2.ok || !j2.access_token) throw new Error(j2.error?.message || "Não consegui gerar o acesso de 60 dias.");
+  return { token: j2.access_token, expiresAt: j2.expires_in ? new Date(Date.now() + Number(j2.expires_in) * 1000).toISOString() : null };
+}
+
+/** Renova um token longo do Instagram por mais 60 dias (precisa ter mais de 24 h e estar válido). */
+export async function igRefresh(tk: string): Promise<{ token: string; expiresAt: string | null }> {
+  const qs = new URLSearchParams({ grant_type: "ig_refresh_token", access_token: tk });
+  const r = await fetch(`https://graph.instagram.com/refresh_access_token?${qs}`, { cache: "no-store" });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok || !j.access_token) throw new Error(j.error?.message || "Não consegui renovar o acesso do Instagram.");
+  return { token: j.access_token, expiresAt: j.expires_in ? new Date(Date.now() + Number(j.expires_in) * 1000).toISOString() : null };
+}
+
+/** Conta do Instagram dona do token (login do Instagram). */
+export async function igMe(tk: string): Promise<IgAccount & { accountType?: string }> {
+  const j = await get<{ id: string; user_id?: string; username: string; name?: string; profile_picture_url?: string; account_type?: string }>(
+    "me", { fields: "user_id,username,name,profile_picture_url,account_type" }, tk
+  );
+  return { id: j.user_id || j.id, username: j.username, name: j.name, picture: j.profile_picture_url, accountType: j.account_type };
 }

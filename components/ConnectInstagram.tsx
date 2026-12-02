@@ -90,7 +90,10 @@ export default function ConnectInstagram({ clientId, handle, onClose }: { client
 
           <section className="mt-5 rounded-xl border border-line bg-paper/50 p-4">
             <p className="text-sm font-bold">Link de acesso desta página</p>
-            <p className="mt-1 text-xs text-mute">Abra no navegador logado na conta Meta que administra {label} para conectar direto.</p>
+            <p className="mt-1 text-xs text-mute">Abra, toque em <b className="text-ink">Entrar com Instagram</b> e use o login e a senha de {label}. Se o navegador já estiver logado em outra conta, o Instagram pede para entrar de novo.</p>
+            <p className="mt-2 text-xs text-mute">
+              Antes da aprovação da Meta: adicione {label} como <b className="text-ink">Testador do Instagram</b> no app (Funções do app → Funções) e aceite o convite no Instagram da conta (Configurações → Apps e sites → Convites de testador).
+            </p>
             <div className="mt-3 flex flex-wrap gap-2">
               <input aria-label="Link de acesso" readOnly className="field min-w-0 flex-1 text-[13px]" value={url} onFocus={(e) => e.currentTarget.select()} />
               <button type="button" className="btn shrink-0" onClick={() => copy("link", url)} disabled={!url}>{copied === "link" ? "Copiado ✓" : "Copiar link"}</button>
@@ -98,7 +101,7 @@ export default function ConnectInstagram({ clientId, handle, onClose }: { client
             </div>
             {!c.loginReady && (
               <p className="mt-2 text-xs text-warn">
-                Login direto pelo link aguarda <code className="text-ink">META_LOGIN_CONFIG_ID</code> e <code className="text-ink">META_APP_SECRET</code> na Vercel. Enquanto isso, conecte pelo BM 01 abaixo.
+                Login pelo link aguarda <code className="text-ink">INSTAGRAM_APP_ID</code> e <code className="text-ink">INSTAGRAM_APP_SECRET</code> na Vercel. Enquanto isso, conecte pelo BM 01 abaixo.
               </p>
             )}
           </section>
