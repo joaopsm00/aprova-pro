@@ -6,7 +6,7 @@ import Shell from "@/components/Shell";
 import DeleteButton from "@/components/Confirm";
 import InstagramCard from "@/components/InstagramCard";
 import InstagramEngagement from "@/components/InstagramEngagement";
-import ConnectInstagram from "@/components/ConnectInstagram";
+import ConnectInstagram, { checkConnection } from "@/components/ConnectInstagram";
 import Avatar from "@/components/Avatar";
 import { supabase, type Client, type Delivery, type Post } from "@/lib/supabase";
 import { MONTHS, addDays, dayKey, fmtDate, fmtTime, mondayOf, nextMonthTitle, relDays } from "@/lib/dates";
@@ -30,21 +30,29 @@ function ClientPage() {
   const [busy, setBusy] = useState(false);
   const [edit, setEdit] = useState(false);
   const [connecting, setConnecting] = useState(false);
+  const [igConnected, setIgConnected] = useState<boolean | null>(null);
   const [notes, setNotes] = useState("");
   const [notesSaved, setNotesSaved] = useState(true);
   const [month, setMonth] = useState(() => { const d = new Date(); return { y: d.getFullYear(), m: d.getMonth() }; });
   const [copied, setCopied] = useState("");
   const [tab, setTab] = useState<"geral" | "engajamento">("geral");
 
+  const refreshConnection = async () => {
+    const r = await checkConnection(id);
+    setIgConnected(r.status === "connected");
+  };
+
   useEffect(() => {
     (async () => {
-      const [a, b, p] = await Promise.all([
+      const [a, b, p, conn] = await Promise.all([
         supabase.from("clients").select("*").eq("id", id).single(),
         supabase.from("deliveries").select("*").eq("client_id", id).order("created_at", { ascending: false }),
         supabase.from("posts").select("*").eq("client_id", id).order("scheduled_at", { ascending: true, nullsFirst: false }).limit(1000),
+        checkConnection(id),
       ]);
       setC(a.data as Client); setNotes((a.data as Client)?.notes || "");
       setDels((b.data as Delivery[]) || []); setPosts((p.data as Post[]) || []);
+      setIgConnected(conn.status === "connected");
     })();
   }, [id]);
 
@@ -110,7 +118,12 @@ function ClientPage() {
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
-          <button className="btn" onClick={() => setConnecting(true)}>Conectar Instagram</button>
+          <button
+            className={`btn ${igConnected ? "border-ok/40 text-ok hover:border-ok" : ""}`}
+            onClick={() => setConnecting(true)}
+          >
+            {igConnected ? "✓ Instagram conectado" : "Conectar Instagram"}
+          </button>
           <DeleteButton label="Apagar cliente" title={`Apagar ${c.name}?`} detail="Apaga o cliente, todas as entregas e os links enviados. Não dá pra desfazer. Os arquivos no Drive não são tocados."
             onConfirm={async () => { await supabase.from("clients").delete().eq("id", c.id); router.replace("/"); }} />
           <button className="btn-pri" onClick={novo} disabled={busy}>+ Nova entrega</button>
@@ -271,11 +284,11 @@ function ClientPage() {
       </div>
         </>
       )}
-      {edit && <EditClient c={c} onClose={() => setEdit(false)} onSaved={(n) => { setC(n); setNotes(n.notes || ""); }} onDeleted={() => router.replace("/")} />}
+      {edit && <EditClient c={c} onClose={() => setEdit(false)} onSaved={(n) => { setC(n); setNotes(n.notes || ""); refreshConnection(); }} onDeleted={() => router.replace("/")} />}
       {connecting && (
-        <div className="fixed inset-0 z-50 grid place-items-center overflow-y-auto bg-black/50 p-4" onClick={() => setConnecting(false)}>
+        <div className="fixed inset-0 z-50 grid place-items-center overflow-y-auto bg-black/50 p-4" onClick={() => { setConnecting(false); refreshConnection(); }}>
           <div className="card w-full max-w-lg p-6" onClick={(e) => e.stopPropagation()}>
-            <ConnectInstagram clientId={c.id} handle={c.handle || ""} onClose={() => setConnecting(false)} />
+            <ConnectInstagram clientId={c.id} handle={c.handle || ""} onClose={() => { setConnecting(false); refreshConnection(); }} />
           </div>
         </div>
       )}
