@@ -29,6 +29,7 @@ function ClientPage() {
   const [posts, setPosts] = useState<Post[]>([]);
   const [busy, setBusy] = useState(false);
   const [edit, setEdit] = useState(false);
+  const [menu, setMenu] = useState(false);
   const [connecting, setConnecting] = useState(false);
   const [igConnected, setIgConnected] = useState<boolean | null>(null);
   const [notes, setNotes] = useState("");
@@ -117,16 +118,34 @@ function ClientPage() {
             <button className="font-semibold text-ink hover:underline" onClick={() => setEdit(true)}>Editar cliente</button>
           </p>
         </div>
-        <div className="flex flex-wrap gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <button
             className={`btn ${igConnected ? "border-ok/40 text-ok hover:border-ok" : ""}`}
             onClick={() => setConnecting(true)}
           >
             {igConnected ? "✓ Instagram conectado" : "Conectar Instagram"}
           </button>
-          <DeleteButton label="Apagar cliente" title={`Apagar ${c.name}?`} detail="Apaga o cliente, todas as entregas e os links enviados. Não dá pra desfazer. Os arquivos no Drive não são tocados."
-            onConfirm={async () => { await supabase.from("clients").delete().eq("id", c.id); router.replace("/"); }} />
           <button className="btn-pri" onClick={novo} disabled={busy}>+ Nova entrega</button>
+          <div className="relative">
+            <button type="button" className="btn px-3" aria-label="Mais opções" aria-expanded={menu} onClick={() => setMenu(!menu)}>•••</button>
+            {menu && (
+              <>
+                <div className="fixed inset-0 z-20" onClick={() => setMenu(false)} />
+                <div className="card absolute right-0 z-30 mt-1 grid w-48 p-1 shadow-lg">
+                  <button type="button" className="rounded-md px-3 py-2 text-left text-sm font-semibold hover:bg-paper" onClick={() => { setMenu(false); setEdit(true); }}>
+                    Editar cliente
+                  </button>
+                  <DeleteButton
+                    label="Apagar cliente"
+                    className="flex w-full items-center gap-2 rounded-md px-3 py-2 text-left text-sm font-semibold text-bad hover:bg-bad/10"
+                    title={`Apagar ${c.name}?`}
+                    detail="Apaga o cliente, todas as entregas e os links enviados. Não dá pra desfazer. Os arquivos no Drive não são tocados."
+                    onConfirm={async () => { await supabase.from("clients").delete().eq("id", c.id); router.replace("/"); }}
+                  />
+                </div>
+              </>
+            )}
+          </div>
         </div>
       </div>
 
