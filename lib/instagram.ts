@@ -112,11 +112,20 @@ export async function latest(handle: string, n = 3): Promise<{ account: IgAccoun
     const j = await get<{ data: Raw[] }>(`${own.id}/media`, { fields: FIELDS, limit: String(n) });
     return { account: own, posts: (j.data || []).map(toPost), via: "bm" };
   }
+  const outside = `@${h} ainda não está no BM 01. Adicione o Instagram em Configurações do negócio → Contas do Instagram e atribua ao usuário do sistema.`;
   if (!list.length) throw new Error("O token não enxerga nenhuma conta do Instagram.");
-  const j = await get<{ business_discovery: { id: string; username: string; name?: string; profile_picture_url?: string; media?: { data: Raw[] } } }>(
-    list[0].id,
-    { fields: `business_discovery.username(${h}){id,username,name,profile_picture_url,media.limit(${n}){${DISCOVERY_FIELDS}}}` }
-  );
+  let j: { business_discovery: { id: string; username: string; name?: string; profile_picture_url?: string; media?: { data: Raw[] } } };
+  try {
+    j = await get(
+      list[0].id,
+      { fields: `business_discovery.username(${h}){id,username,name,profile_picture_url,media.limit(${n}){${DISCOVERY_FIELDS}}}` }
+    );
+  } catch (e) {
+    // Em Acesso Padrão a descoberta de negócios responde (#10). Nesse caso, a saída é pôr a conta no BM.
+    const msg = e instanceof Error ? e.message : "";
+    if (/\(#10\)|does not have permission/i.test(msg)) throw new Error(outside);
+    throw e;
+  }
   const b = j.business_discovery;
   return { account: { id: b.id, username: b.username, name: b.name, picture: b.profile_picture_url }, posts: (b.media?.data || []).map(toPost), via: "discovery" };
 }
@@ -141,7 +150,30 @@ async function resolveDriveImage(id: string): Promise<string> {
   if (!p.ok || !p.type.startsWith("image/")) {
     throw new Error("Imagem do Drive inacessível. Confira se está compartilhada como 'Qualquer pessoa com o link'.");
   }
-  return url;
+  if (isJpeg(p.type)) return url;
+
+  // A Meta só aceita JPEG. O Drive redireciona para o servidor de imagens do Google,
+  // que converte para JPEG quando o tamanho pedido termina em "-rj" (ex.: =w1440 → =w1440-rj).
+  const jpg = toJpegUrl(p.finalUrl);
+  if (jpg) {
+    const p2 = await probeMedia(jpg);
+    if (p2.ok && isJpeg(p2.type)) return jpg;
+  }
+  throw new Error(`A arte está em ${p.type.replace("image/", "").toUpperCase()} e o Instagram só aceita JPG. Exporte em JPG e troque no Drive.`);
+}
+
+const isJpeg = (type: string) => /image\/(jpe?g|pjpeg)/.test(type);
+
+function toJpegUrl(u: string): string | null {
+  try {
+    const url = new URL(u);
+    if (!url.hostname.endsWith("googleusercontent.com")) return null;
+    const i = url.pathname.lastIndexOf("=");
+    if (i === -1) { url.pathname += "=w1440-rj"; return url.toString(); }
+    const opts = url.pathname.slice(i + 1).split("-").filter((o) => !/^r[jpw]$/.test(o));
+    url.pathname = `${url.pathname.slice(0, i + 1)}${[...opts, "rj"].join("-")}`;
+    return url.toString();
+  } catch { return null; }
 }
 
 async function resolveDriveVideo(id: string): Promise<string> {

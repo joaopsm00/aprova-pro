@@ -331,7 +331,12 @@ function PostRow({ p, handle, publishing, onPatch, onDelete, onSwap, onUnpin, on
           {p.ig_media_id && <span className="chip bg-ok/10 text-ok">Publicado no IG ✓</span>}
           {!p.ig_media_id && !p.posted && p.auto_publish && p.scheduled_at && <span className="chip bg-accent/15 text-accent">Agendado no IG</span>}
           {date && <span className="text-xs text-mute">{WEEKDAYS[weekdayOf(date)]}</span>}
-          <label className="ml-auto flex items-center gap-1.5 text-xs font-semibold text-mute"><input type="checkbox" checked={p.posted} onChange={(e) => onPatch(p.id, { posted: e.target.checked, ...(e.target.checked ? { auto_publish: false } : {}) })} /> Postado</label>
+          <label className="ml-auto flex items-center gap-1.5 text-xs font-semibold text-mute"><input type="checkbox" checked={p.posted} onChange={(e) => {
+            if (e.target.checked) return onPatch(p.id, { posted: true, auto_publish: false });
+            // Desmarcar um post publicado pelo app libera para publicar de novo (ex.: foi apagado no IG).
+            if (p.ig_media_id && !window.confirm("Este post foi publicado pelo app. Desmarcar libera para publicar de novo. Só faça isso se ele foi apagado do Instagram. Continuar?")) return;
+            onPatch(p.id, { posted: false, ...(p.ig_media_id ? { ig_media_id: null, published_at: null, publish_error: null } : {}) });
+          }} /> Postado</label>
         </div>
         <div className="mt-2 grid gap-2 sm:grid-cols-[minmax(0,1fr)_150px_110px]">
           <input aria-label="Tema" className="field" placeholder="Tema (ex.: El Niño)" value={p.title || ""} onChange={(e) => onPatch(p.id, { title: e.target.value })} />
