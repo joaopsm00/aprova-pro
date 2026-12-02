@@ -2,6 +2,7 @@
 import { useEffect, useState } from "react";
 import { supabase } from "@/lib/supabase";
 import { fmtDate, relDays } from "@/lib/dates";
+import ConnectInstagram from "@/components/ConnectInstagram";
 
 type IgPost = { id: string; type: string; product?: string; caption: string | null; image: string | null; permalink: string; timestamp: string };
 type Res = { configured: boolean; account?: { username: string; picture?: string } | null; posts?: IgPost[]; via?: "bm" | "discovery"; error?: string };
@@ -9,8 +10,9 @@ type Res = { configured: boolean; account?: { username: string; picture?: string
 const label = (p: IgPost) => (p.product === "REELS" ? "Reels" : p.type === "CAROUSEL_ALBUM" ? "Carrossel" : p.type === "VIDEO" ? "Vídeo" : "Estático");
 
 // Último post real do cliente, lido do Instagram. Some sozinho enquanto o token não existir.
-export default function InstagramCard({ clientId }: { clientId: string }) {
+export default function InstagramCard({ clientId, handle }: { clientId: string; handle: string | null }) {
   const [r, setR] = useState<Res | null>(null);
+  const [connecting, setConnecting] = useState(false);
 
   useEffect(() => {
     (async () => {
@@ -31,6 +33,14 @@ export default function InstagramCard({ clientId }: { clientId: string }) {
   );
 
   const [last, ...rest] = r.posts || [];
+  const connected = r.via === "bm";
+  const modal = connecting && handle && (
+    <div className="fixed inset-0 z-50 grid place-items-center overflow-y-auto bg-black/40 p-4" onClick={() => setConnecting(false)}>
+      <div className="card w-full max-w-lg p-6" onClick={(e) => e.stopPropagation()}>
+        <ConnectInstagram clientId={clientId} handle={handle} onClose={() => setConnecting(false)} />
+      </div>
+    </div>
+  );
   return (
     <section className="card p-4">
       <div className="flex items-center justify-between gap-2">
@@ -63,6 +73,8 @@ export default function InstagramCard({ clientId }: { clientId: string }) {
         </div>
       )}
       {r.via === "discovery" && <p className="mt-2 text-xs text-mute">Conta fora do BM: lida pelo perfil público.</p>}
+      {!connected && handle && <button className="btn mt-3 w-full" onClick={() => setConnecting(true)}>Conectar Instagram</button>}
+      {modal}
     </section>
   );
 }

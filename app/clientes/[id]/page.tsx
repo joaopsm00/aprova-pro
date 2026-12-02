@@ -205,7 +205,7 @@ function ClientPage() {
             )}
           </section>
 
-          <InstagramCard clientId={c.id} />
+          <InstagramCard clientId={c.id} handle={c.handle} />
 
           <section className="card p-4">
             <h2 className="font-bold">Formatos · últimos 30 dias</h2>

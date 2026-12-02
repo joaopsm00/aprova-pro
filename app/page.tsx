@@ -2,6 +2,7 @@
 import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 import Shell, { eventText } from "@/components/Shell";
+import ConnectInstagram from "@/components/ConnectInstagram";
 import { supabase, type Overview, type Post, type Delivery } from "@/lib/supabase";
 import { WEEKDAYS, addDays, dayKey, daysFrom, ddmm, fmtDate, fmtTime, relDays, relTime, weekdayOf } from "@/lib/dates";
 import { KIND_LABEL, coverOf, thumb } from "@/lib/drive";
@@ -290,15 +291,25 @@ function NewClient({ onClose, onDone }: { onClose: () => void; onDone: () => voi
   const [color, setColor] = useState("#ff3131");
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
+  const [created, setCreated] = useState<{ id: string; handle: string } | null>(null);
   const save = async (e: React.FormEvent) => {
     e.preventDefault(); setBusy(true);
-    const { error } = await supabase.from("clients").insert({ name: name.trim(), handle: handle.trim().replace(/^@/, "") || null, color });
+    const h = handle.trim().replace(/^@/, "") || null;
+    const { data, error } = await supabase.from("clients").insert({ name: name.trim(), handle: h, color }).select("id").single();
     setBusy(false);
-    if (error) { setErr("Não consegui salvar."); return; }
-    onDone(); onClose();
+    if (error || !data) { setErr("Não consegui salvar."); return; }
+    onDone();
+    // Com @, segue direto para conectar o Instagram; sem @, fecha.
+    if (h) setCreated({ id: data.id, handle: h }); else onClose();
   };
   return (
-    <div className="fixed inset-0 z-50 grid place-items-center bg-black/40 p-4" onClick={onClose}>
+    <div className="fixed inset-0 z-50 grid place-items-center overflow-y-auto bg-black/40 p-4" onClick={onClose}>
+      {created ? (
+        <div className="card w-full max-w-lg p-6" onClick={(e) => e.stopPropagation()}>
+          <p className="text-sm font-semibold text-ok">Cliente criado ✓</p>
+          <div className="mt-2"><ConnectInstagram clientId={created.id} handle={created.handle} onClose={onClose} /></div>
+        </div>
+      ) : (
       <form className="card w-full max-w-md p-6" onClick={(e) => e.stopPropagation()} onSubmit={save}>
         <h2 className="text-xl font-bold">Novo cliente</h2>
         <label className="label mt-5" htmlFor="cn">Nome</label>
@@ -307,12 +318,14 @@ function NewClient({ onClose, onDone }: { onClose: () => void; onDone: () => voi
           <div><label className="label" htmlFor="ch">@ do Instagram</label><input id="ch" className="field" value={handle} onChange={(e) => setHandle(e.target.value)} placeholder="conectaagro" /></div>
           <div><label className="label" htmlFor="cc">Cor</label><input id="cc" type="color" className="h-[42px] w-14 rounded-lg border border-line bg-card p-1" value={color} onChange={(e) => setColor(e.target.value)} /></div>
         </div>
+        <p className="mt-2 text-xs text-mute">Com o @, o próximo passo mostra como conectar o Instagram ao app.</p>
         {err && <p className="mt-3 text-sm text-bad">{err}</p>}
         <div className="mt-6 flex justify-end gap-2">
           <button type="button" className="btn" onClick={onClose}>Cancelar</button>
-          <button className="btn-pri" disabled={busy || !name.trim()}>Salvar</button>
+          <button className="btn-pri" disabled={busy || !name.trim()}>{handle.trim() ? "Salvar e conectar" : "Salvar"}</button>
         </div>
       </form>
+      )}
     </div>
   );
 }
