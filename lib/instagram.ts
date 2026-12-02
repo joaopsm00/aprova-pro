@@ -1,7 +1,7 @@
 // Leitura do Instagram pela Graph API da Meta, com o token do usuário do sistema do BM 01.
 // Só roda no servidor (usa META_SYSTEM_TOKEN). Sem o token, tudo devolve "não configurado".
 
-const VERSION = process.env.META_GRAPH_VERSION || "v23.0";
+const VERSION = process.env.META_GRAPH_VERSION || "v27.0";
 const GRAPH = `https://graph.facebook.com/${VERSION}`;
 
 export type IgAccount = { id: string; username: string; name?: string; picture?: string };
@@ -27,11 +27,39 @@ async function get<T>(path: string, params: Record<string, string> = {}): Promis
 
 const clean = (h: string) => h.trim().replace(/^@/, "").toLowerCase();
 
-// Contas do Instagram que o token enxerga (via Páginas ligadas a elas). Cache curto em memória.
+type Acc = { id: string; username: string; name?: string; profile_picture_url?: string };
+const toAcc = (a: Acc): IgAccount => ({ id: a.id, username: a.username, name: a.name, picture: a.profile_picture_url });
+
+// Contas do Instagram que o token enxerga. Cache curto em memória.
+// 1) Login unificado: contas atribuídas direto ao token (não exige Página do Facebook).
+// 2) Modelo antigo: contas ligadas a Páginas que o token administra.
 let cache: { at: number; list: IgAccount[] } | null = null;
 export async function accounts(): Promise<IgAccount[]> {
   if (cache && Date.now() - cache.at < 10 * 60_000) return cache.list;
   const list: IgAccount[] = [];
+  const errors: string[] = [];
+
+  try {
+    let after = "";
+    for (let i = 0; i < 10; i++) {
+      const j = await get<{ data: Acc[]; paging?: { cursors?: { after?: string }; next?: string } }>(
+        "me/assigned_instagram_accounts",
+        { fields: "id,username,name,profile_picture_url", limit: "100", ...(after ? { after } : {}) }
+      );
+      for (const a of j.data || []) if (a.username && !list.some((x) => x.id === a.id)) list.push(toAcc(a));
+      after = j.paging?.next ? j.paging.cursors?.after || "" : "";
+      if (!after) break;
+    }
+  } catch (e) { errors.push(e instanceof Error ? e.message : String(e)); }
+
+  try { await viaPages(list); } catch (e) { errors.push(e instanceof Error ? e.message : String(e)); }
+
+  if (!list.length && errors.length) throw new Error(`Meta: ${errors.join(" | ")}`);
+  cache = { at: Date.now(), list };
+  return list;
+}
+
+async function viaPages(list: IgAccount[]) {
   let after = "";
   for (let i = 0; i < 10; i++) {
     const j = await get<{ data: { instagram_business_account?: { id: string; username: string; name?: string; profile_picture_url?: string } }[]; paging?: { cursors?: { after?: string }; next?: string } }>(
@@ -45,8 +73,6 @@ export async function accounts(): Promise<IgAccount[]> {
     after = j.paging?.next ? j.paging.cursors?.after || "" : "";
     if (!after) break;
   }
-  cache = { at: Date.now(), list };
-  return list;
 }
 
 const FIELDS = "id,caption,media_type,media_product_type,media_url,thumbnail_url,permalink,timestamp";
