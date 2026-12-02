@@ -34,10 +34,10 @@ export default function InstagramCard({ clientId, handle }: { clientId: string; 
 
   const [last, ...rest] = r.posts || [];
   const connected = (r.via === "bm" || r.via === "cliente") && !r.error;
-  const modal = connecting && handle && (
+  const modal = connecting && (
     <div className="fixed inset-0 z-50 grid place-items-center overflow-y-auto bg-black/40 p-4" onClick={() => setConnecting(false)}>
       <div className="card w-full max-w-lg p-6" onClick={(e) => e.stopPropagation()}>
-        <ConnectInstagram clientId={clientId} handle={handle} onClose={() => setConnecting(false)} />
+        <ConnectInstagram clientId={clientId} handle={handle || ""} onClose={() => setConnecting(false)} />
       </div>
     </div>
   );
@@ -73,7 +73,7 @@ export default function InstagramCard({ clientId, handle }: { clientId: string; 
         </div>
       )}
       {r.via === "discovery" && <p className="mt-2 text-xs text-mute">Conta fora do BM: lida pelo perfil público.</p>}
-      {!connected && handle && <button className="btn mt-3 w-full" onClick={() => setConnecting(true)}>Conectar Instagram</button>}
+      <button className="btn mt-3 w-full" onClick={() => setConnecting(true)}>{connected ? "Gerenciar conexão" : "Conectar Instagram"}</button>
       {modal}
     </section>
   );

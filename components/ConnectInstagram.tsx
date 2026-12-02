@@ -62,6 +62,7 @@ export default function ConnectInstagram({ clientId, handle, onClose }: { client
   }, [check, clientId]);
 
   const h = handle.replace(/^@/, "");
+  const label = h ? `@${h}` : "o Instagram";
   const url = connectToken && typeof window !== "undefined" ? `${window.location.origin}/conectar/${connectToken}` : "";
   const copy = async (key: string, text: string) => { try { await navigator.clipboard.writeText(text); setCopied(key); setTimeout(() => setCopied(""), 2500); } catch {} };
 
@@ -74,7 +75,7 @@ export default function ConnectInstagram({ clientId, handle, onClose }: { client
   return (
     <div>
       <div className="flex items-center justify-between gap-3">
-        <h2 className="text-xl font-bold">Conectar @{h}</h2>
+        <h2 className="text-xl font-bold">Conectar {h ? `@${h}` : "Instagram"}</h2>
         <StatusChip status={c.status} />
       </div>
 
@@ -104,13 +105,14 @@ export default function ConnectInstagram({ clientId, handle, onClose }: { client
                   <button type="button" className="btn shrink-0" onClick={() => copy("link", url)} disabled={!url}>{copied === "link" ? "Copiado ✓" : "Copiar"}</button>
                 </div>
                 <div className="mt-2 flex flex-wrap gap-2">
-                  <button type="button" className="btn" onClick={() => copy("msg", linkMessage(agency, h, url))} disabled={!url}>{copied === "msg" ? "Mensagem copiada ✓" : "Copiar mensagem"}</button>
-                  <a className="btn" href={`https://wa.me/?text=${encodeURIComponent(linkMessage(agency, h, url))}`} target="_blank" rel="noopener">Abrir no WhatsApp ↗</a>
+                  <button type="button" className="btn" onClick={() => copy("msg", linkMessage(agency, h || "seu perfil", url))} disabled={!url}>{copied === "msg" ? "Mensagem copiada ✓" : "Copiar mensagem"}</button>
+                  <a className="btn" href={`https://wa.me/?text=${encodeURIComponent(linkMessage(agency, h || "seu perfil", url))}`} target="_blank" rel="noopener">Abrir no WhatsApp ↗</a>
+                  {url && <a className="btn" href={url} target="_blank" rel="noopener">Abrir página ↗</a>}
                 </div>
                 <p className="mt-2 text-xs text-mute">Enquanto a Meta não aprovar o app, o link só funciona para quem tem função no app.</p>
               </>
             ) : (
-              <p className="mt-1 text-sm text-mute">Ainda não liberado: falta configurar o login da Meta. Por enquanto, use o acesso de parceiro abaixo.</p>
+              <p className="mt-1 text-sm text-mute">Ainda não liberado: falta configurar o login da Meta (<code className="text-ink">META_LOGIN_CONFIG_ID</code> e <code className="text-ink">META_APP_SECRET</code>). Por enquanto, use o acesso de parceiro abaixo.</p>
             )}
           </section>
 
@@ -119,15 +121,15 @@ export default function ConnectInstagram({ clientId, handle, onClose }: { client
             <ol className="mt-3 grid gap-4">
               <li>
                 <p className="text-sm font-semibold">1. Mande para o cliente</p>
-                <textarea aria-label="Mensagem para o cliente" readOnly className="field mt-2 min-h-40 text-[13px] leading-relaxed" value={partnerMessage(agency, h)} />
+                <textarea aria-label="Mensagem para o cliente" readOnly className="field mt-2 min-h-40 text-[13px] leading-relaxed" value={partnerMessage(agency, h || "perfil")} />
                 <div className="mt-2 flex flex-wrap gap-2">
-                  <button type="button" className="btn" onClick={() => copy("partner", partnerMessage(agency, h))}>{copied === "partner" ? "Copiado ✓" : "Copiar mensagem"}</button>
-                  <a className="btn" href={`https://wa.me/?text=${encodeURIComponent(partnerMessage(agency, h))}`} target="_blank" rel="noopener">Abrir no WhatsApp ↗</a>
+                  <button type="button" className="btn" onClick={() => copy("partner", partnerMessage(agency, h || "perfil"))}>{copied === "partner" ? "Copiado ✓" : "Copiar mensagem"}</button>
+                  <a className="btn" href={`https://wa.me/?text=${encodeURIComponent(partnerMessage(agency, h || "perfil"))}`} target="_blank" rel="noopener">Abrir no WhatsApp ↗</a>
                 </div>
               </li>
               <li>
                 <p className="text-sm font-semibold">2. Quando ele aceitar, atribua a conta ao app</p>
-                <p className="mt-1 text-sm text-mute">No BM 01: Usuários do sistema → usuário do AprovaPost → Atribuir ativos → Contas do Instagram → @{h} → Conteúdo.</p>
+                <p className="mt-1 text-sm text-mute">No BM 01: Usuários do sistema → usuário do AprovaPost → Atribuir ativos → Contas do Instagram → {label} → Conteúdo.</p>
                 <a className="mt-2 inline-block text-sm font-semibold text-ink underline" href={`https://business.facebook.com/settings/?business_id=${BM_ID}`} target="_blank" rel="noopener">Abrir o BM 01 ↗</a>
               </li>
             </ol>
