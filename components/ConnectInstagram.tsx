@@ -127,7 +127,7 @@ export default function ConnectInstagram({ clientId, handle, onClose }: { client
               </li>
               <li>
                 <p className="text-sm font-semibold">2. Quando ele aceitar, atribua a conta ao app</p>
-                <p className="mt-1 text-sm text-mute">No BM 01: Usuários do sistema → usuário do Aprova Pro → Atribuir ativos → Contas do Instagram → @{h} → Conteúdo.</p>
+                <p className="mt-1 text-sm text-mute">No BM 01: Usuários do sistema → usuário do AprovaPost → Atribuir ativos → Contas do Instagram → @{h} → Conteúdo.</p>
                 <a className="mt-2 inline-block text-sm font-semibold text-ink underline" href={`https://business.facebook.com/settings/?business_id=${BM_ID}`} target="_blank" rel="noopener">Abrir o BM 01 ↗</a>
               </li>
             </ol>

@@ -1,4 +1,4 @@
-/** Marca Aprova Pro: moldura de câmera do RECPRO com um check laranja no centro. */
+/** Marca AprovaPost: moldura de câmera do RECPRO com um check laranja no centro. */
 export function Mark({ className = "size-8" }: { className?: string }) {
   return (
     <svg viewBox="0 0 512 512" className={className} aria-hidden="true">
@@ -15,7 +15,7 @@ export default function Logo({ size = "size-8" }: { size?: string }) {
   return (
     <span className="inline-flex items-center gap-2.5">
       <Mark className={size} />
-      <span className="text-[17px] font-extrabold tracking-tight" style={{ fontStretch: "112%" }}>Aprova <span className="text-accent">Pro</span></span>
+      <span className="text-[17px] font-extrabold tracking-tight" style={{ fontStretch: "112%" }}>Aprova<span className="text-accent">Post</span></span>
     </span>
   );
 }

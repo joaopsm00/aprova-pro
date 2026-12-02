@@ -3,6 +3,7 @@ import { Suspense, useEffect, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { supabase } from "@/lib/supabase";
 import Logo from "@/components/Logo";
+import Responsavel from "@/components/Responsavel";
 
 type Mode = "in" | "up" | "forgot" | "reset";
 
@@ -71,9 +72,9 @@ function Login() {
           <h2 className="title-wide max-w-[13ch] text-[clamp(44px,4.6vw,72px)]">Do roteiro ao post aprovado.</h2>
           <p className="mt-6 max-w-[42ch] text-[17px] leading-relaxed text-mute">O painel da equipe para montar entregas, receber aprovações dos clientes e publicar no Instagram.</p>
         </div>
-        <p className="relative text-sm text-mute">
-          <a className="hover:text-ink" href="/privacidade">Privacidade</a><span className="mx-2 text-line">/</span><a className="hover:text-ink" href="/termos">Termos</a>
-        </p>
+        <div className="relative">
+          <Responsavel compact />
+        </div>
       </section>
 
       <section className="flex flex-col justify-center px-5 py-12 sm:px-10">
@@ -112,9 +113,9 @@ function Login() {
               {mode === "reset" && <span>Depois de salvar, você entra direto no painel.</span>}
             </div>
           </form>
-          <p className="mt-10 text-xs text-mute lg:hidden">
-            <a className="hover:text-ink" href="/privacidade">Privacidade</a><span className="mx-2 text-line">/</span><a className="hover:text-ink" href="/termos">Termos</a>
-          </p>
+          <div className="mt-10 lg:hidden">
+            <Responsavel compact />
+          </div>
         </div>
       </section>
     </div>

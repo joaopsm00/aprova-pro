@@ -5,7 +5,7 @@ import { serviceDb } from "@/lib/connections";
 // Mostra só nome e foto do cliente e da agência; nunca dados internos.
 
 export const dynamic = "force-dynamic";
-export const metadata: Metadata = { title: "Conectar Instagram · Aprova Pro", robots: { index: false } };
+export const metadata: Metadata = { title: "Conectar Instagram · AprovaPost", robots: { index: false } };
 
 type Props = { params: Promise<{ token: string }>; searchParams: Promise<{ ok?: string; erro?: string }> };
 

@@ -1,7 +1,7 @@
 import "./globals.css";
 import type { Metadata, Viewport } from "next";
 
-export const metadata: Metadata = { title: "Aprova Pro", description: "Planejamento e entrega de conteúdo" };
+export const metadata: Metadata = { title: "AprovaPost", description: "Planejamento e entrega de conteúdo" };
 export const viewport: Viewport = { width: "device-width", initialScale: 1, themeColor: "#0f0d0c" };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
