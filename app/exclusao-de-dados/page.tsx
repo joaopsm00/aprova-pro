@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import Logo from "@/components/Logo";
+import Responsavel from "@/components/Responsavel";
 
 export const metadata: Metadata = { title: "Exclusão de dados · Aprova Pro" };
 const CONTATO = "jpsm1718@gmail.com";
@@ -19,6 +20,7 @@ export default function Exclusao() {
         <p className="mt-2 text-mute">Escreva para <a className="text-accent underline" href={`mailto:${CONTATO}?subject=Exclus%C3%A3o%20de%20dados`}>{CONTATO}</a> com o assunto “Exclusão de dados” e o @ da conta. Confirmamos a exclusão por e-mail em até 30 dias.</p>
 
         <p className="mt-10 text-sm text-mute">Mais detalhes na <a className="text-accent underline" href="/privacidade">Política de Privacidade</a>.</p>
+        <Responsavel />
       </main>
     </div>
   );

@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import Logo from "@/components/Logo";
+import Responsavel from "@/components/Responsavel";
 
 export const metadata: Metadata = { title: "Termos de Uso · Aprova Pro" };
 
@@ -16,6 +17,7 @@ export default function Termos() {
           <li>O cliente pode desconectar a conta do Instagram a qualquer momento, pelo próprio Instagram ou pedindo à equipe.</li>
           <li>O uso dos dados segue a <a className="text-accent underline" href="/privacidade">Política de Privacidade</a>.</li>
         </ul>
+        <Responsavel />
       </main>
     </div>
   );

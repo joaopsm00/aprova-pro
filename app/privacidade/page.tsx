@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import Logo from "@/components/Logo";
+import Responsavel from "@/components/Responsavel";
 
 export const metadata: Metadata = { title: "Política de Privacidade · Aprova Pro" };
 const CONTATO = "jpsm1718@gmail.com";
@@ -33,6 +34,7 @@ export default function Privacidade() {
 
         <h2 className="mt-8 text-lg font-bold">Contato</h2>
         <p className="mt-2 text-mute"><a className="text-accent underline" href={`mailto:${CONTATO}`}>{CONTATO}</a></p>
+        <Responsavel />
       </main>
     </div>
   );
