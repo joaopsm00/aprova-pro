@@ -6,7 +6,7 @@ import Shell, { eventText } from "@/components/Shell";
 import DeleteButton from "@/components/Confirm";
 import ImportCronograma from "@/components/ImportCronograma";
 import { supabase, type Client, type Delivery, type Folders, type Kind, type Post } from "@/lib/supabase";
-import { KIND_LABEL, GROUP_FIELDS, coverOf, folderId, folderUrl, groupsOf, isImageEntry, keepPins, linkTarget, natural, plan, readSubfolders, thumb, viewUrl, type Entry, type Group } from "@/lib/drive";
+import { KIND_LABEL, GROUP_FIELDS, coverOf, folderId, folderUrl, groupsOf, isImageEntry, keepPins, linkTarget, natural, plan, ratioIssue, readSubfolders, thumb, viewUrl, type Entry, type Group } from "@/lib/drive";
 import { WEEKDAYS, weekdayOf, addDays, dayKey, ddmm, fmtDate, localParts, mondayOf, relTime, toIso } from "@/lib/dates";
 
 const KIND_ORDER: Record<Kind, number> = { reels: 0, carrossel: 1, estatico: 2 };
@@ -377,11 +377,41 @@ function Editor() {
   );
 }
 
+/** Mede a proporção das artes pela miniatura do Drive (a listagem não traz as dimensões). */
+const ratioCache = new Map<string, Promise<string | null>>();
+const measure = (id: string) => {
+  if (!ratioCache.has(id)) ratioCache.set(id, new Promise((ok) => {
+    const im = new Image();
+    im.referrerPolicy = "no-referrer";
+    im.onload = () => ok(ratioIssue(im.naturalWidth, im.naturalHeight));
+    im.onerror = () => ok(null);
+    im.src = thumb(id, 400);
+  }));
+  return ratioCache.get(id)!;
+};
+function useRatioIssues(p: Post) {
+  const ids = p.kind === "reels" ? [] : p.media.map((m) => m.id);
+  const key = ids.join(",");
+  const [issues, setIssues] = useState<string[]>([]);
+  useEffect(() => {
+    let live = true;
+    if (!ids.length) { setIssues([]); return; }
+    Promise.all(ids.map(measure)).then((rs) => {
+      if (!live) return;
+      setIssues(rs.flatMap((r, i) => (r ? [p.kind === "carrossel" ? `Lâmina ${i + 1}: ${r}` : `Arte: ${r}`] : [])));
+    });
+    return () => { live = false; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [key]);
+  return issues;
+}
+
 function PostRow({ p, handle, publishing, phase, onPatch, onDelete, onSwap, onUnpin, onPublish }: { p: Post; handle: string | null; publishing: boolean; phase: "saving" | "sending" | null; onPatch: (id: string, patch: Partial<Post>) => void; onDelete: (id: string) => void; onSwap: () => void; onUnpin: () => void; onPublish: () => void }) {
   const { date, time } = localParts(p.scheduled_at);
   const [open, setOpen] = useState(false);
   const [confirmPub, setConfirmPub] = useState(false);
   const cv = coverOf(p);
+  const ratio = useRatioIssues(p);
   const warn = p.kind === "reels" && !p.video_id ? "sem vídeo" : p.kind === "reels" && !p.cover_id ? "sem capa" : p.kind !== "reels" && !p.media.length ? "sem arquivo" : "";
   const canPublish = p.kind === "reels" ? !!p.video_id : !!p.media.length;
   const igHandle = handle?.replace(/^@/, "");
@@ -396,6 +426,7 @@ function PostRow({ p, handle, publishing, phase, onPatch, onDelete, onSwap, onUn
         <div className="flex flex-wrap items-center gap-2">
           <span className="text-sm font-extrabold">{KIND_LABEL[p.kind]} {p.number}</span>
           {warn && <span className="chip bg-warn/10 text-warn">{warn}</span>}
+          {!!ratio.length && <span className="chip bg-bad/10 text-bad">proporção fora do padrão do IG</span>}
           {p.approval === "aprovado" && <span className="chip bg-ok/10 text-ok">✓ Aprovado pelo cliente</span>}
           {p.approval === "ajuste" && <span className="chip bg-bad/10 text-bad">Ajuste pedido</span>}
           {p.ig_media_id && <span className="chip bg-ok/10 text-ok">Publicado no IG ✓</span>}
@@ -408,6 +439,9 @@ function PostRow({ p, handle, publishing, phase, onPatch, onDelete, onSwap, onUn
             onPatch(p.id, { posted: false, ...(p.ig_media_id ? { ig_media_id: null, published_at: null, publish_error: null } : {}) });
           }} /> Postado</label>
         </div>
+        {!!ratio.length && (
+          <p className="mt-1 text-xs text-bad">{ratio.join(" · ")}. O Instagram recusa essa arte na publicação: peça ao designer em 4:5 (1080×1350) ou 1:1.</p>
+        )}
         <div className="mt-2 grid gap-2 sm:grid-cols-[minmax(0,1fr)_150px_110px]">
           <input aria-label="Tema" className="field" placeholder="Tema interno (não vai no post)" value={p.title || ""} onChange={(e) => onPatch(p.id, { title: e.target.value })} />
           <input aria-label="Data" type="date" className="field" value={date} onChange={(e) => onPatch(p.id, { scheduled_at: toIso(e.target.value, time), ...(e.target.value ? {} : { auto_publish: false }) })} />

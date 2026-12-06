@@ -209,3 +209,21 @@ export function keepPins(planned: Planned[], existing: (FileFields & { kind: Kin
   }
   return planned;
 }
+
+/* ---------- Proporção aceita pela Meta no feed: de 4:5 (0,8) a 1,91:1 ---------- */
+export const RATIO_MIN = 0.8, RATIO_MAX = 1.91;
+/** Nome comum da proporção (1080×1350 → "4:5"). */
+export function ratioLabel(w: number, h: number) {
+  const r = w / h;
+  const known: [string, number][] = [["9:16", 9 / 16], ["2:3", 2 / 3], ["3:4", 3 / 4], ["4:5", 4 / 5], ["1:1", 1], ["4:3", 4 / 3], ["3:2", 3 / 2], ["16:9", 16 / 9], ["1,91:1", 1.91], ["2:1", 2]];
+  const near = known.find(([, v]) => Math.abs(v - r) < 0.015);
+  return near ? near[0] : `${w}×${h}`;
+}
+/** null se a Meta aceita; senão, o motivo. A miniatura do Drive arredonda, então há folga de 1%. */
+export function ratioIssue(w: number, h: number): string | null {
+  if (!w || !h) return null;
+  const r = w / h;
+  if (r < RATIO_MIN * 0.99) return `${ratioLabel(w, h)} é alta demais (o Instagram aceita até 4:5)`;
+  if (r > RATIO_MAX * 1.01) return `${ratioLabel(w, h)} é larga demais (o Instagram aceita até 1,91:1)`;
+  return null;
+}

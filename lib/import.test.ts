@@ -2,7 +2,7 @@
 // Dados fictícios: não colocar texto de cliente aqui (o repositório é público).
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { keepPins, linkTarget, numOf, plan, readSubfolders, type Entry } from "./drive";
+import { keepPins, linkTarget, numOf, plan, ratioIssue, readSubfolders, type Entry } from "./drive";
 import { numberRows, parseCronograma, type ImportRow } from "./cronograma";
 
 let seq = 0;
@@ -170,4 +170,16 @@ test("conferência: desmarcar renumera, número escrito no cronograma é mantido
   assert.deepEqual(numberRows<P, R>(base, []).map((r) => r.n), [1, 2, 5, 3]);
   const off = numberRows<P, R>(base.map((r, i) => (i === 0 ? { ...r, on: false } : r)), []);
   assert.deepEqual(off.filter((r) => r.on).map((r) => r.n), [1, 5, 2]);
+});
+
+/* ---------- Proporção aceita pelo Instagram ---------- */
+
+test("proporção: 4:5, 1:1 e 1,91:1 passam; 3:4 e 9:16 não", () => {
+  assert.equal(ratioIssue(1080, 1350), null);
+  assert.equal(ratioIssue(400, 500), null);
+  assert.equal(ratioIssue(1080, 1080), null);
+  assert.equal(ratioIssue(1910, 1000), null);
+  assert.match(ratioIssue(1080, 1440)!, /3:4 é alta demais/);
+  assert.match(ratioIssue(1080, 1920)!, /9:16 é alta demais/);
+  assert.match(ratioIssue(2000, 1000)!, /2:1 é larga demais/);
 });
