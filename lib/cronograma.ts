@@ -9,12 +9,22 @@
  * que é a mesma usada nos arquivos do Drive (1.mp4, 2.mp4…).
  */
 export type Kind = "reels" | "carrossel" | "estatico";
-export type Parsed = { kind: Kind; number: number; title: string; caption: string | null; week: number | null };
+export type Parsed = { kind: Kind; number: number; explicit: boolean; title: string; caption: string | null; week: number | null; month: string | null };
+
+export const MONTHS = ["janeiro", "fevereiro", "marco", "abril", "maio", "junho", "julho", "agosto", "setembro", "outubro", "novembro", "dezembro"];
+const fold = (s: string) => s.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+/** Linha que é só o nome do mês ("DEZEMBRO", "Janeiro de 2027"): separa seções do documento. */
+const monthOf = (l: string) => {
+  const m = /^([a-z]+)(?:\s+(?:de\s+)?\d{4})?$/.exec(fold(l));
+  return m && MONTHS.includes(m[1]) ? m[1] : null;
+};
+// "Post de Natal", "Post sobre o Dia das Mães": estático com o tema no próprio título
+const POSTHEAD = /^post\s+(?:de|do|da|dos|das|para|sobre)\s+[^.!?:]{2,50}$/i;
 
 // Aceita maiúsculas ou não, com ou sem acento, "POST ESTÁTICO", "CARD" e número opcional ("CARROSSEL 2 - tema").
 const HEAD = /^(?:POST\s+)?(REELS?|CARROSS[EÉ]L|EST[AÁ]TICO|CARD)\b\s*(?:N[º°o.]?\s*)?(\d{1,3})?\s*(?:[-–—:]\s*(.*))?$/i;
 const WEEK = /^SEMANA\s+(\d{1,2})\b/i;
-const SKIP = /^(refer[eê]ncia de [aâ]ngulo|formato:|introdu[cç][aã]o:|finaliza[cç][aã]o:|encerramento|texto da arte|obs\.?:|observa[cç][aã]o:)/i;
+const SKIP = /^(refer[eê]ncia de [aâ]ngulo|formato:|introdu[cç][aã]o:|finaliza[cç][aã]o:|encerramento|texto (?:da|para a) arte|refer[eê]ncia de v[ií]deo|obs\.?:|observa[cç][aã]o:)/i;
 
 const clean = (s: string) =>
   s.replace(/[​‌‍﻿]/g, "").replace(/^[\s●•▪◦➔→>\-–—*]+/, "").replace(/\s+/g, " ").trim();
@@ -37,6 +47,7 @@ export function parseCronograma(raw: string): Parsed[] {
   const out: Parsed[] = [];
   const count: Record<Kind, number> = { reels: 0, carrossel: 0, estatico: 0 };
   let week: number | null = null;
+  let month: string | null = null;
   let cur: (Parsed & { body: string[]; cap: string[] | null; titled: boolean }) | null = null;
 
   const close = () => {
@@ -56,7 +67,7 @@ export function parseCronograma(raw: string): Parsed[] {
       if (title.length > 90) title = title.slice(0, 87).replace(/\s+\S*$/, "") + "…";
     }
     const caption = cur.cap ? paragraphs(cur.cap) || null : null;
-    out.push({ kind: cur.kind, number: cur.number, title, caption, week: cur.week });
+    out.push({ kind: cur.kind, number: cur.number, explicit: cur.explicit, title, caption, week: cur.week, month: cur.month });
     cur = null;
   };
 
@@ -64,6 +75,14 @@ export function parseCronograma(raw: string): Parsed[] {
     const l = lines[i];
     const w = WEEK.exec(l);
     if (w) { close(); week = Number(w[1]); continue; }
+    const mo = monthOf(l);
+    if (mo) { close(); month = mo; week = null; continue; }
+    if (POSTHEAD.test(l)) {
+      close();
+      count.estatico++;
+      cur = { kind: "estatico", number: count.estatico, explicit: false, title: l, caption: null, week, month, body: [], cap: null, titled: true };
+      continue;
+    }
     const h = HEAD.exec(l);
     if (h) {
       close();
@@ -73,11 +92,11 @@ export function parseCronograma(raw: string): Parsed[] {
       let title = (h[3] || "").trim();
       // tema quebrado em duas linhas: a de baixo começa com minúscula
       while (title && lines[i + 1] && /^[a-zà-ú(]/.test(lines[i + 1]) && !/[?.!]$/.test(title)) title += " " + lines[++i];
-      cur = { kind: k, number: count[k], title, caption: null, week, body: [], cap: null, titled: !!title };
+      cur = { kind: k, number: count[k], explicit: !!h[2], title, caption: null, week, month, body: [], cap: null, titled: !!title };
       continue;
     }
     if (!cur) continue;
-    const lg = /^legenda:\s*(.*)$/i.exec(l);
+    const lg = /^legenda\s*[:\-–—]\s*(.*)$/i.exec(l);
     if (lg) { cur.cap = lg[1] ? [lg[1]] : []; continue; }
     if (cur.cap) cur.cap.push(l);
     else cur.body.push(l);

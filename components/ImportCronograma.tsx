@@ -4,8 +4,30 @@ import { supabase, type Kind, type Post } from "@/lib/supabase";
 import { KIND_LABEL } from "@/lib/drive";
 import { toIso, localParts, fmtDate } from "@/lib/dates";
 
-type Item = { kind: Kind; number: number | null; title: string; caption: string | null; date: string | null; time: string | null; week: number | null };
+type Item = { kind: Kind; number: number | null; explicit?: boolean; title: string; caption: string | null; date: string | null; time: string | null; week: number | null; month?: string | null };
 type Row = Item & { n: number; match: Post | null; on: boolean };
+
+const MON = ["jan", "fev", "mar", "abr", "mai", "jun", "jul", "ago", "set", "out", "nov", "dez"];
+const fold = (s: string) => s.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+/** Mês da entrega pelo título ("DEZ 2026", "Janeiro 2027"). */
+const monthOfTitle = (t: string) => MON.find((m) => new RegExp(`(^|[^a-z])${m}`).test(fold(t))) || null;
+
+/**
+ * Numera os posts marcados na ordem do documento, por tipo (1º carrossel marcado = CARROSSEL 1),
+ * respeitando números escritos no próprio cronograma ("CARROSSEL 3"). Desmarcar renumera o resto.
+ */
+function numberRows(rows: Row[], posts: Post[]): Row[] {
+  const used: Record<Kind, Set<number>> = { reels: new Set(), carrossel: new Set(), estatico: new Set() };
+  const fixed = (r: Row) => r.on && r.number != null && r.explicit !== false;
+  rows.forEach((r) => fixed(r) && used[r.kind].add(r.number!));
+  const next: Record<Kind, number> = { reels: 0, carrossel: 0, estatico: 0 };
+  return rows.map((r) => {
+    let n = r.n;
+    if (fixed(r)) n = r.number!;
+    else if (r.on) { do next[r.kind]++; while (used[r.kind].has(next[r.kind])); n = next[r.kind]; }
+    return { ...r, n, match: r.on ? posts.find((p) => p.kind === r.kind && p.number === n) || null : null };
+  });
+}
 type Mode = "doc" | "texto" | "pdf";
 
 const toBase64 = (f: File) => new Promise<string>((ok, bad) => {
@@ -46,19 +68,15 @@ export default function ImportCronograma({ deliveryId, clientId, title, posts, b
       if (!r.ok) throw new Error(j.error || "Erro ao ler o cronograma.");
       const items = (j.posts as Item[]) || [];
       if (!items.length) throw new Error("Não encontrei posts nesse cronograma.");
-      // numera o que vier sem número, depois dos números já usados
-      const used: Record<Kind, Set<number>> = { reels: new Set(), carrossel: new Set(), estatico: new Set() };
-      items.forEach((i) => i.number && used[i.kind].add(i.number));
-      posts.forEach((p) => used[p.kind].add(p.number));
-      const next = (k: Kind) => { let n = 1; while (used[k].has(n)) n++; used[k].add(n); return n; };
-      // sem número: casa com post existente do mesmo tipo que ainda não tem tema, na ordem
-      const free: Record<Kind, Post[]> = { reels: [], carrossel: [], estatico: [] };
-      posts.filter((p) => !p.title).forEach((p) => free[p.kind].push(p));
-      const out: Row[] = items.map((i) => {
-        if (i.number) return { ...i, n: i.number, match: posts.find((p) => p.kind === i.kind && p.number === i.number) || null, on: true };
-        const f = free[i.kind].shift();
-        return { ...i, n: f ? f.number : next(i.kind), match: f || null, on: true };
-      });
+      // vários meses no documento (sobra do mês anterior): marca só o mês da entrega, ou o que tem mais posts
+      const months = Array.from(new Set(items.map((i) => i.month).filter(Boolean))) as string[];
+      let keep: string | null = null;
+      if (months.length > 1) {
+        const mine = monthOfTitle(title);
+        keep = months.find((m) => mine && m.startsWith(mine)) ||
+          months.sort((a, b) => items.filter((i) => i.month === b).length - items.filter((i) => i.month === a).length)[0];
+      }
+      const out = numberRows(items.map((i) => ({ ...i, n: i.number || 0, match: null, on: !keep || i.month === keep })), posts);
       setRows(out);
     } catch (e) {
       setErr(e instanceof Error ? e.message : "Erro ao ler o cronograma.");
@@ -129,13 +147,13 @@ export default function ImportCronograma({ deliveryId, clientId, title, posts, b
                   const cur = r.match;
                   return (
                     <li key={i} className="flex items-start gap-3 p-3 text-sm">
-                      <input type="checkbox" className="mt-1" aria-label="Incluir" checked={r.on} onChange={(e) => setRows(rows.map((x, j) => (j === i ? { ...x, on: e.target.checked } : x)))} />
+                      <input type="checkbox" className="mt-1" aria-label="Incluir" checked={r.on} onChange={(e) => setRows(numberRows(rows.map((x, j) => (j === i ? { ...x, on: e.target.checked } : x)), posts))} />
                       <div className="min-w-0 flex-1">
-                        <p><b>{KIND_LABEL[r.kind]} {r.n}</b>{r.title ? ` · ${r.title}` : ""}</p>
+                        <p className={r.on ? "" : "opacity-50"}><b>{r.on ? `${KIND_LABEL[r.kind]} ${r.n}` : KIND_LABEL[r.kind]}</b>{r.title ? ` · ${r.title}` : ""}</p>
                         <p className="text-xs text-mute">
-                          {r.week ? `Semana ${r.week} · ` : ""}{r.date ? `${fmtDate(toIso(r.date, r.time || ""), !!r.time)}` : "sem data"}
+                          {r.month ? `${r.month[0].toUpperCase()}${r.month.slice(1)} · ` : ""}{r.week ? `Semana ${r.week} · ` : ""}{r.date ? `${fmtDate(toIso(r.date, r.time || ""), !!r.time)}` : "sem data"}
                           {r.caption ? " · com legenda" : ""}
-                          {" · "}{cur ? (cur.title && cur.title !== r.title ? (overwrite ? `substitui “${cur.title}”` : `mantém o tema atual “${cur.title}”`) : "preenche post existente") : "post novo"}
+                          {!r.on ? " · fora desta entrega" : ""}{r.on && <>{" · "}{cur ? (cur.title && cur.title !== r.title ? (overwrite ? `substitui “${cur.title}”` : `mantém o tema atual “${cur.title}”`) : "preenche post existente") : "post novo"}</>}
                           {cur?.scheduled_at && r.date && localParts(cur.scheduled_at).date !== r.date ? ` · já tinha ${fmtDate(cur.scheduled_at, true)}` : ""}
                         </p>
                       </div>
