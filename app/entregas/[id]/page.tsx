@@ -6,7 +6,7 @@ import Shell, { eventText } from "@/components/Shell";
 import DeleteButton from "@/components/Confirm";
 import ImportCronograma from "@/components/ImportCronograma";
 import { supabase, type Client, type Delivery, type Folders, type Kind, type Post } from "@/lib/supabase";
-import { KIND_LABEL, GROUP_FIELDS, coverOf, folderId, folderUrl, groupsOf, keepPins, plan, readSubfolders, thumb, viewUrl, type Entry, type Group } from "@/lib/drive";
+import { KIND_LABEL, GROUP_FIELDS, coverOf, folderId, folderUrl, groupsOf, isImageEntry, keepPins, linkTarget, natural, plan, readSubfolders, thumb, viewUrl, type Entry, type Group } from "@/lib/drive";
 import { WEEKDAYS, weekdayOf, addDays, dayKey, ddmm, fmtDate, localParts, mondayOf, relTime, toIso } from "@/lib/dates";
 
 const KIND_ORDER: Record<Kind, number> = { reels: 0, carrossel: 1, estatico: 2 };
@@ -186,6 +186,35 @@ function Editor() {
     setPosts((ps) => ps.map((p) => (p.id === a.id ? { ...p, ...pa } as Post : p.id === b.id ? { ...p, ...pb } as Post : p)));
     setSwapping(null);
   };
+  // arquivo colado à mão (link do Drive): substitui o do post e trava a escolha
+  const setFromLink = async (p: Post, g: Group, link: string): Promise<string | null> => {
+    const t = linkTarget(link);
+    if (!t) return "Esse não parece um link do Drive. Copie o link do arquivo ou da pasta (Compartilhar → Copiar link).";
+    let patch: Partial<Post>;
+    if (g === "video") {
+      if (t.type !== "file") return "Para o vídeo, cole o link do arquivo, não da pasta.";
+      patch = { video_id: t.id };
+    } else if (g === "cover") {
+      if (t.type !== "file") return "Para a capa, cole o link da imagem, não da pasta.";
+      patch = { cover_id: t.id };
+    } else if (t.type === "file") {
+      patch = { media: [{ id: t.id, name: "arquivo do link" }], cover_id: t.id, folder_id: null };
+    } else {
+      let files: Entry[];
+      try { files = await listFolder(t.id); } catch (e) { return e instanceof Error ? e.message : "Não consegui ler a pasta."; }
+      const imgs = files.filter(isImageEntry).sort(natural);
+      if (!imgs.length) return "Não achei imagens nessa pasta. Confira se é a pasta certa e se está compartilhada por link.";
+      if (p.kind === "estatico") patch = { media: [{ id: imgs[0].id, name: imgs[0].name }], cover_id: imgs[0].id, folder_id: null };
+      else patch = { media: imgs.map((f) => ({ id: f.id, name: f.name })), cover_id: imgs[0].id, folder_id: t.id };
+    }
+    await flush();
+    const full = { ...patch, pins: Array.from(new Set([...(p.pins || []), g])) };
+    const { error } = await supabase.from("posts").update(full).eq("id", p.id);
+    if (error) return "Erro ao salvar. Tente de novo.";
+    setPosts((ps) => ps.map((x) => (x.id === p.id ? { ...x, ...full } as Post : x)));
+    setSwapping(null);
+    return null;
+  };
   const unpin = async (p: Post) => {
     await supabase.from("posts").update({ pins: [] }).eq("id", p.id);
     setPosts((ps) => ps.map((x) => (x.id === p.id ? { ...x, pins: [] } : x)));
@@ -342,7 +371,7 @@ function Editor() {
         <textarea aria-label="Lembretes" className="field mt-3 min-h-28" placeholder={agencyRem} value={d.reminders ?? ""} onChange={(e) => setD({ ...d, reminders: e.target.value })} onBlur={(e) => saveDelivery({ reminders: e.target.value || null })} />
         <p className="mt-1 text-xs text-mute">Em branco, usa o texto padrão da agência (Equipe e marca).</p>
       </section>
-      {swapping && <SwapModal p={swapping} posts={posts} onPick={swap} onClose={() => setSwapping(null)} />}
+      {swapping && <SwapModal p={swapping} posts={posts} onPick={swap} onLink={setFromLink} onClose={() => setSwapping(null)} />}
 
     </>
   );
@@ -386,7 +415,7 @@ function PostRow({ p, handle, publishing, phase, onPatch, onDelete, onSwap, onUn
         </div>
         <div className="mt-2 flex flex-wrap items-center gap-4 text-xs font-semibold">
           <button className={p.caption?.trim() || open ? "text-mute hover:text-ink" : "text-accent hover:underline"} onClick={() => setOpen(!open)}>{open ? "Fechar legenda" : p.caption?.trim() ? "Legenda do Instagram ✓" : "+ Legenda do Instagram"}</button>
-          <button className="text-mute hover:text-ink" onClick={onSwap}>{p.kind === "reels" ? "Trocar vídeo ou capa" : "Trocar arte"}</button>
+          <button className="text-mute hover:text-ink" onClick={onSwap}>{p.kind === "reels" ? "Trocar vídeo ou capa" : "Trocar arte"} · colar link</button>
           {!!p.pins?.length && <button className="text-accent hover:underline" onClick={onUnpin} title="Na próxima leitura do Drive, volta a seguir o número do arquivo">Trocado à mão · desfazer</button>}
           {!p.posted && canPublish && igHandle && (
             <>
@@ -428,7 +457,9 @@ function PostRow({ p, handle, publishing, phase, onPatch, onDelete, onSwap, onUn
   );
 }
 
-function SwapModal({ p, posts, onPick, onClose }: { p: Post; posts: Post[]; onPick: (a: Post, b: Post, g: Group) => Promise<void>; onClose: () => void }) {
+function SwapModal({ p, posts, onPick, onLink, onClose }: { p: Post; posts: Post[]; onPick: (a: Post, b: Post, g: Group) => Promise<void>; onLink: (p: Post, g: Group, link: string) => Promise<string | null>; onClose: () => void }) {
+  const [link, setLink] = useState("");
+  const [linkErr, setLinkErr] = useState("");
   const groups = groupsOf(p.kind);
   const [g, setG] = useState<Group>(groups[0]);
   const [busy, setBusy] = useState(false);
@@ -439,7 +470,7 @@ function SwapModal({ p, posts, onPick, onClose }: { p: Post; posts: Post[]; onPi
     <div className="fixed inset-0 z-50 grid place-items-center bg-black/60 p-4" onClick={onClose} role="dialog" aria-modal="true">
       <div className="card max-h-[85vh] w-full max-w-2xl overflow-y-auto p-6" onClick={(e) => e.stopPropagation()}>
         <h2 className="text-lg font-bold">{KIND_LABEL[p.kind]} {p.number}{p.title ? ` · ${p.title}` : ""}</h2>
-        <p className="mt-1 text-sm text-mute">Escolha o post que está com o arquivo certo. Os dois trocam entre si, e a troca continua valendo quando ler o Drive de novo.</p>
+        <p className="mt-1 text-sm text-mute">Escolha o post que está com o arquivo certo, ou cole o link no fim da janela. Os dois trocam entre si, e a troca continua valendo quando ler o Drive de novo.</p>
         {groups.length > 1 && (
           <div className="mt-4 flex gap-1">
             {groups.map((x) => <button key={x} onClick={() => setG(x)} className={`rounded-lg px-3 py-1.5 text-sm font-semibold ${g === x ? "bg-accent text-black" : "text-mute hover:text-ink"}`}>Trocar {label[x].toLowerCase()}</button>)}
@@ -459,6 +490,22 @@ function SwapModal({ p, posts, onPick, onClose }: { p: Post; posts: Post[]; onPi
           ))}
         </div>
         {!others.length && <p className="mt-4 text-sm text-mute">Não há outro {KIND_LABEL[p.kind]} nesta entrega para trocar.</p>}
+        <div className="mt-6 border-t border-line pt-4">
+          <label className="label" htmlFor="swap-link">Ou cole o link do Drive</label>
+          <p className="text-xs text-mute">
+            {g === "video" ? "Link do arquivo de vídeo." : g === "cover" ? "Link da imagem da capa." : p.kind === "carrossel" ? "Link da pasta do carrossel (as lâminas entram em ordem: 1, 2, 3…) ou de uma imagem." : "Link da imagem."}
+            {" "}O arquivo fica preso a este post, mesmo lendo o Drive de novo.
+          </p>
+          <div className="mt-2 flex gap-2">
+            <input id="swap-link" className="field" placeholder="https://drive.google.com/…" value={link} onChange={(e) => { setLink(e.target.value); setLinkErr(""); }} />
+            <button className="btn-pri shrink-0" disabled={busy || !link.trim()} onClick={async () => {
+              setBusy(true); setLinkErr("");
+              const err = await onLink(p, g, link);
+              if (err) { setLinkErr(err); setBusy(false); }
+            }}>{busy ? "Lendo…" : "Usar link"}</button>
+          </div>
+          {linkErr && <p className="mt-1 text-sm font-semibold text-bad">{linkErr}</p>}
+        </div>
         <div className="mt-6 flex justify-end"><button className="btn" onClick={onClose}>Fechar</button></div>
       </div>
     </div>

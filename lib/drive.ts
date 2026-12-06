@@ -12,6 +12,17 @@ export function folderId(link: string | undefined | null): string | null {
   return null;
 }
 
+/** Link colado à mão: diz se é pasta ou arquivo e devolve o ID. */
+export function linkTarget(link: string): { type: "folder" | "file"; id: string } | null {
+  const t = link.trim();
+  const folder = /\/folders\/([\w-]{10,})/.exec(t);
+  if (folder) return { type: "folder", id: folder[1] };
+  const file = /\/(?:file|document|presentation|spreadsheets)\/d\/([\w-]{10,})/.exec(t) || /[?&]id=([\w-]{10,})/.exec(t);
+  if (file) return { type: "file", id: file[1] };
+  return null;
+}
+export const isImageEntry = (e: Entry) => isImage(e);
+
 export const thumb = (id: string, w = 800) => `https://drive.google.com/thumbnail?id=${id}&sz=w${w}`;
 export const viewUrl = (id: string) => `https://drive.google.com/file/d/${id}/view`;
 export const previewUrl = (id: string) => `https://drive.google.com/file/d/${id}/preview`;
