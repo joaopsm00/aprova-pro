@@ -6,7 +6,7 @@ import Shell, { eventText } from "@/components/Shell";
 import DeleteButton from "@/components/Confirm";
 import ImportCronograma from "@/components/ImportCronograma";
 import { supabase, type Client, type Delivery, type Folders, type Kind, type Post } from "@/lib/supabase";
-import { KIND_LABEL, GROUP_FIELDS, coverOf, folderId, folderUrl, groupsOf, keepPins, plan, thumb, viewUrl, type Entry, type Group } from "@/lib/drive";
+import { KIND_LABEL, GROUP_FIELDS, coverOf, folderId, folderUrl, groupsOf, keepPins, plan, readSubfolders, thumb, viewUrl, type Entry, type Group } from "@/lib/drive";
 import { WEEKDAYS, weekdayOf, addDays, dayKey, ddmm, fmtDate, localParts, mondayOf, relTime, toIso } from "@/lib/dates";
 
 const KIND_ORDER: Record<Kind, number> = { reels: 0, carrossel: 1, estatico: 2 };
@@ -136,12 +136,7 @@ function Editor() {
         ids.capas ? listFolder(ids.capas) : [],
         ids.conteudos ? listFolder(ids.conteudos) : [],
       ]);
-      const subs: Record<string, Entry[]> = {};
-      const folderEntries = ct.filter((e) => e.folder);
-      for (const f of folderEntries) {
-        setSync((s) => ({ ...s, msg: `Lendo carrossel "${f.name}"…` }));
-        subs[f.id] = await listFolder(f.id);
-      }
+      const subs = await readSubfolders(ct, listFolder, (msg) => setSync((s) => ({ ...s, msg })));
       const { posts: fresh, notes } = plan(v, cp, ct, subs);
       // trocas feitas à mão continuam valendo
       const { data: cur } = await supabase.from("posts").select("kind,number,video_id,cover_id,media,folder_id,pins").eq("delivery_id", id);
@@ -289,7 +284,7 @@ function Editor() {
       {/* 1. Pastas */}
       <section className="card mt-6 p-5">
         <h2 className="text-lg font-bold">1. Pastas do Drive</h2>
-        <p className="text-sm text-mute">Cole os links. Vídeos e capas casam pelo número (1.mp4 + 1.png = REELS 1). Em Conteúdos, imagem solta vira estático e subpasta vira carrossel.</p>
+        <p className="text-sm text-mute">Cole os links. Vídeos e capas casam pelo número (1.mp4 + 1.png = REELS 1). Em Conteúdos, imagem solta vira estático e subpasta vira carrossel; também vale separar em pastas CARROSSEIS (uma subpasta por carrossel) e ESTATICOS.</p>
         <div className="mt-4 grid gap-3 md:grid-cols-3">
           {(["videos", "capas", "conteudos"] as const).map((k) => {
             const fid = folderId(folders[k]);

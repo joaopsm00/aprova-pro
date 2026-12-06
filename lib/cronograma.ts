@@ -11,7 +11,8 @@
 export type Kind = "reels" | "carrossel" | "estatico";
 export type Parsed = { kind: Kind; number: number; title: string; caption: string | null; week: number | null };
 
-const HEAD = /^(REELS?|CARROSS[EÉ]L|EST[AÁ]TICO)\b\s*(?:[-–—:]\s*(.*))?$/;
+// Aceita maiúsculas ou não, com ou sem acento, "POST ESTÁTICO", "CARD" e número opcional ("CARROSSEL 2 - tema").
+const HEAD = /^(?:POST\s+)?(REELS?|CARROSS[EÉ]L|EST[AÁ]TICO|CARD)\b\s*(?:N[º°o.]?\s*)?(\d{1,3})?\s*(?:[-–—:]\s*(.*))?$/i;
 const WEEK = /^SEMANA\s+(\d{1,2})\b/i;
 const SKIP = /^(refer[eê]ncia de [aâ]ngulo|formato:|introdu[cç][aã]o:|finaliza[cç][aã]o:|encerramento|texto da arte|obs\.?:|observa[cç][aã]o:)/i;
 
@@ -66,9 +67,10 @@ export function parseCronograma(raw: string): Parsed[] {
     const h = HEAD.exec(l);
     if (h) {
       close();
-      const k: Kind = /^R/.test(h[1]) ? "reels" : /^C/.test(h[1]) ? "carrossel" : "estatico";
-      count[k]++;
-      let title = (h[2] || "").trim();
+      const t = h[1].toUpperCase();
+      const k: Kind = /^R/.test(t) ? "reels" : /^CARR/.test(t) ? "carrossel" : "estatico";
+      count[k] = h[2] ? Number(h[2]) : count[k] + 1;
+      let title = (h[3] || "").trim();
       // tema quebrado em duas linhas: a de baixo começa com minúscula
       while (title && lines[i + 1] && /^[a-zà-ú(]/.test(lines[i + 1]) && !/[?.!]$/.test(title)) title += " " + lines[++i];
       cur = { kind: k, number: count[k], title, caption: null, week, body: [], cap: null, titled: !!title };

@@ -19,10 +19,28 @@ export const folderUrl = (id: string) => `https://drive.google.com/drive/folders
 
 const isImage = (e: Entry) => !e.folder && (/^image\//.test(e.mime) || /\.(png|jpe?g|webp|gif|heic)$/i.test(e.name));
 const isVideo = (e: Entry) => !e.folder && (/^video\//.test(e.mime) || /\.(mp4|mov|m4v|webm)$/i.test(e.name));
-const numOf = (name: string) => {
-  const m = /\d+/.exec(name.replace(/\.[a-z0-9]{2,4}$/i, ""));
-  return m ? parseInt(m[0], 10) : null;
+/** Número do arquivo/pasta: ignora datas e anos ("2026-12-25 natal" não vira 2026). */
+export const numOf = (name: string) => {
+  const base = name
+    .replace(/\.[a-z0-9]{2,4}$/i, "")
+    .replace(/\d{1,4}[-_./]\d{1,2}[-_./]\d{1,4}/g, " ")
+    .replace(/\b(19|20)\d{2}\b/g, " ");
+  for (const m of base.matchAll(/\d+/g)) {
+    const n = parseInt(m[0], 10);
+    if (n > 0 && n < 1000) return n;
+  }
+  return null;
 };
+const fold = (s: string) => s.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().trim();
+/** Pasta que agrupa um tipo inteiro (CARROSSEIS, ESTÁTICOS…), e não um post. Só sem número no nome. */
+export function typeFolder(e: Entry): "carrossel" | "estatico" | "reels" | null {
+  if (!e.folder || /\d/.test(e.name)) return null;
+  const n = fold(e.name).replace(/[^a-z ]/g, " ").replace(/\s+/g, " ").trim();
+  if (/^carross(el|eis|eles)$/.test(n)) return "carrossel";
+  if (/^(estaticos?|posts? estaticos?|cards?|artes?)$/.test(n)) return "estatico";
+  if (/^(reels?|videos?)$/.test(n)) return "reels";
+  return null;
+}
 export const natural = (a: { name: string }, b: { name: string }) =>
   a.name.localeCompare(b.name, "pt-BR", { numeric: true, sensitivity: "base" });
 
@@ -71,26 +89,70 @@ export function plan(
   }
 
   const out: Planned[] = [...reels.values()];
-  const items = conteudos.filter((e) => e.folder || isImage(e)).sort(natural);
-  const used: Record<string, Set<number>> = { estatico: new Set(), carrossel: new Set() };
-  const seq: Record<string, number> = { estatico: 0, carrossel: 0 };
-  for (const e of items) {
-    const kind: Kind = e.folder ? "carrossel" : "estatico";
-    let n = numOf(e.name);
-    if (n == null || used[kind].has(n)) {
-      do seq[kind]++; while (used[kind].has(seq[kind]));
-      n = seq[kind];
+
+  // Conteúdos: aceita tudo solto (imagem = estático, subpasta = carrossel)
+  // ou organizado em pastas de tipo (CARROSSEIS/CARROSSEL 1/…, ESTATICOS/1.png…).
+  type Cand = { kind: "estatico" | "carrossel"; e: Entry };
+  const cands: Cand[] = [];
+  for (const e of conteudos) {
+    const t = typeFolder(e);
+    if (t === "carrossel") {
+      const inner = sub[e.id] || [];
+      inner.filter((x) => x.folder).forEach((x) => cands.push({ kind: "carrossel", e: x }));
+      const loose = inner.filter(isImage);
+      if (loose.length) notes.push(`"${e.name}" tem ${loose.length} imagem(ns) solta(s): cada carrossel precisa da própria subpasta. Ignorei essas imagens.`);
+    } else if (t === "estatico") {
+      const inner = sub[e.id] || [];
+      inner.filter(isImage).forEach((x) => cands.push({ kind: "estatico", e: x }));
+      if (inner.some((x) => x.folder)) notes.push(`"${e.name}" tem subpastas: estáticos são imagens soltas, então ignorei as subpastas.`);
+    } else if (t === "reels") {
+      notes.push(`"${e.name}" está em Conteúdos: reels vão nas pastas de Vídeos e Capas. Ignorei.`);
+    } else if (e.folder) cands.push({ kind: "carrossel", e });
+    else if (isImage(e)) cands.push({ kind: "estatico", e });
+  }
+
+  for (const kind of ["carrossel", "estatico"] as const) {
+    const list = cands.filter((c) => c.kind === kind).sort((a, b) => natural(a.e, b.e));
+    // 1º os que têm número no nome; depois os sem número ocupam os números livres
+    const num = new Map<Entry, number>();
+    const used = new Set<number>();
+    for (const c of list) {
+      const n = numOf(c.e.name);
+      if (n != null && !used.has(n)) { num.set(c.e, n); used.add(n); }
+      else if (n != null) notes.push(`${KIND_LABEL[kind]}: dois itens com o número ${n} ("${c.e.name}"). Dei o próximo número livre.`);
     }
-    used[kind].add(n);
-    if (kind === "carrossel") {
-      const slides = (sub[e.id] || []).filter(isImage).sort(natural).map((s) => ({ id: s.id, name: s.name }));
-      if (!slides.length) notes.push(`CARROSSEL ${n} ("${e.name}"): pasta vazia ou sem imagens.`);
-      out.push({ kind, number: n, video_id: null, cover_id: slides[0]?.id ?? null, media: slides, folder_id: e.id });
-    } else {
-      out.push({ kind, number: n, video_id: null, cover_id: e.id, media: [{ id: e.id, name: e.name }], folder_id: null });
+    let seq = 0;
+    for (const c of list) {
+      if (num.has(c.e)) continue;
+      do seq++; while (used.has(seq));
+      num.set(c.e, seq); used.add(seq);
+    }
+    for (const c of list) {
+      const n = num.get(c.e)!;
+      if (kind === "carrossel") {
+        const inner = sub[c.e.id] || [];
+        const slides = inner.filter(isImage).sort(natural).map((s) => ({ id: s.id, name: s.name }));
+        if (!slides.length) notes.push(`CARROSSEL ${n} ("${c.e.name}"): pasta vazia ou sem imagens.`);
+        const skipped = inner.filter((x) => x.folder || isVideo(x)).length;
+        if (skipped && slides.length) notes.push(`CARROSSEL ${n}: ignorei ${skipped} item(ns) que não são imagem (vídeo ou pasta).`);
+        out.push({ kind, number: n, video_id: null, cover_id: slides[0]?.id ?? null, media: slides, folder_id: c.e.id });
+      } else {
+        out.push({ kind, number: n, video_id: null, cover_id: c.e.id, media: [{ id: c.e.id, name: c.e.name }], folder_id: null });
+      }
     }
   }
   return { posts: out, notes };
+}
+
+/** Pastas de Conteúdos que precisam ser abertas: carrosséis, pastas de tipo e os carrosséis dentro delas. */
+export async function readSubfolders(conteudos: Entry[], list: (id: string) => Promise<Entry[]>, progress?: (msg: string) => void) {
+  const sub: Record<string, Entry[]> = {};
+  const open = async (e: Entry) => { progress?.(`Lendo "${e.name}"…`); sub[e.id] = await list(e.id); };
+  const top = conteudos.filter((e) => e.folder);
+  await Promise.all(top.map(open));
+  const inner = top.filter((e) => typeFolder(e) === "carrossel").flatMap((e) => (sub[e.id] || []).filter((x) => x.folder));
+  await Promise.all(inner.map(open));
+  return sub;
 }
 
 export const KIND_LABEL: Record<Kind, string> = { reels: "REELS", estatico: "ESTÁTICO", carrossel: "CARROSSEL" };
