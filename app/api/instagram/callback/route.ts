@@ -38,7 +38,7 @@ export async function GET(req: NextRequest) {
 
     return back("ok=" + encodeURIComponent(acc.username));
   } catch (e) {
-    const msg = e instanceof Error ? e.message : "erro";
-    return back("erro=" + encodeURIComponent(`Não consegui concluir a conexão (${msg}).`));
+    console.error("instagram callback", e); // detalhe só no log do servidor
+    return back("erro=" + encodeURIComponent("Não consegui concluir a conexão. Tente de novo ou avise a agência."));
   }
 }

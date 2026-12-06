@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { createHash, timingSafeEqual } from "node:crypto";
 import { createClient } from "@supabase/supabase-js";
 import { token } from "@/lib/instagram";
 import { executePostPublish, PUBLISH_COLUMNS, type PublishRow } from "@/lib/instagram-publish";
@@ -11,9 +12,10 @@ const URL = process.env.NEXT_PUBLIC_SUPABASE_URL || "https://mabncfdhybsoncqytpz
 function authorized(req: NextRequest): boolean {
   const secret = process.env.CRON_SECRET || "";
   if (!secret) return false;
+  // Só no cabeçalho (segredo na URL acaba gravado em logs) e comparado em tempo constante.
   const auth = req.headers.get("authorization")?.replace(/^Bearer\s+/i, "") || "";
-  const query = req.nextUrl.searchParams.get("secret") || "";
-  return auth === secret || query === secret;
+  const a = createHash("sha256").update(auth).digest(), b = createHash("sha256").update(secret).digest();
+  return timingSafeEqual(a, b);
 }
 
 // Dispara a publicação dos posts agendados (auto_publish = true e scheduled_at <= agora).

@@ -81,14 +81,18 @@ function Team() {
             <li key={em} className="flex items-center gap-3 py-2.5 text-mute">
               <span className="min-w-0 flex-1 truncate">{em}</span>
               <span className="chip bg-warn/10 text-warn">Convidado</span>
-              <button className="text-sm font-semibold hover:text-bad" onClick={() => uninvite(em)}>Cancelar</button>
+              {isOwner && <button className="text-sm font-semibold hover:text-bad" onClick={() => uninvite(em)}>Cancelar</button>}
             </li>
           ))}
         </ul>
-        <form className="mt-4 flex gap-2" onSubmit={invite}>
-          <input className="field" type="email" placeholder="email@da-social-media.com" value={email} onChange={(e) => setEmail(e.target.value)} aria-label="E-mail para convidar" />
-          <button className="btn-pri shrink-0">Convidar</button>
-        </form>
+        {isOwner ? (
+          <form className="mt-4 flex gap-2" onSubmit={invite}>
+            <input className="field" type="email" placeholder="email@da-social-media.com" value={email} onChange={(e) => setEmail(e.target.value)} aria-label="E-mail para convidar" />
+            <button className="btn-pri shrink-0">Convidar</button>
+          </form>
+        ) : (
+          <p className="mt-4 text-sm text-mute">Só o dono da conta convida ou remove pessoas da equipe.</p>
+        )}
       </section>
     </div>
   );

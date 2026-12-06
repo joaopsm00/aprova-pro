@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { requireMember } from "@/lib/auth";
 
 // Lista o conteúdo de uma pasta do Drive compartilhada por link.
 // Com GOOGLE_API_KEY usa a API oficial; sem ela, lê a visão pública da pasta.
@@ -53,6 +54,9 @@ async function viaPublic(id: string): Promise<Entry[]> {
 }
 
 export async function GET(req: NextRequest) {
+  // só a equipe logada (antes qualquer pessoa podia usar o app para listar pastas)
+  const auth = await requireMember(req);
+  if (auth instanceof NextResponse) return auth;
   const id = req.nextUrl.searchParams.get("id") || "";
   if (!/^[\w-]{10,}$/.test(id)) return NextResponse.json({ error: "id inválido" }, { status: 400 });
   try {

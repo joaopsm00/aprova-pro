@@ -14,7 +14,8 @@ const sortPosts = (a: Post, b: Post) =>
   (a.scheduled_at || "9").localeCompare(b.scheduled_at || "9") || KIND_ORDER[a.kind] - KIND_ORDER[b.kind] || a.number - b.number;
 
 async function listFolder(id: string): Promise<Entry[]> {
-  const r = await fetch(`/api/drive?id=${encodeURIComponent(id)}`);
+  const { data: s } = await supabase.auth.getSession();
+  const r = await fetch(`/api/drive?id=${encodeURIComponent(id)}`, { headers: { authorization: `Bearer ${s.session?.access_token || ""}` } });
   const j = await r.json();
   if (!r.ok) throw new Error(j.error || "Erro ao ler pasta");
   return j.files;

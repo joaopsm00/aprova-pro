@@ -21,6 +21,11 @@ export async function GET(req: NextRequest) {
 
   const handle = req.nextUrl.searchParams.get("handle") || "";
   const clientId = req.nextUrl.searchParams.get("client") || "";
+  // confere com o login do usuário (RLS) que o cliente existe e é acessível antes de usar o token dele
+  if (clientId) {
+    const { data: c } = await db.from("clients").select("id").eq("id", clientId).maybeSingle();
+    if (!c) return NextResponse.json({ error: "cliente não encontrado" }, { status: 404 });
+  }
   const conn = clientId ? await getConn(clientId) : null;
   if (!token() && !conn) return NextResponse.json({ configured: false, found: false });
 
@@ -28,10 +33,7 @@ export async function GET(req: NextRequest) {
     const p = await profile(handle, conn);
     if (!p) return NextResponse.json({ configured: true, found: false });
     let avatar_url: string | null = null;
-    if (clientId && p.picture) {
-      const { data: c } = await db.from("clients").select("id").eq("id", clientId).maybeSingle();
-      if (c) avatar_url = await saveAvatar(clientId, p.picture);
-    }
+    if (clientId && p.picture) avatar_url = await saveAvatar(clientId, p.picture);
     return NextResponse.json({ configured: true, found: true, username: p.username, name: p.name || null, picture: p.picture || null, avatar_url });
   } catch {
     return NextResponse.json({ configured: true, found: false });
