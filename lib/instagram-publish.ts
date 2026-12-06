@@ -26,10 +26,9 @@ export type PublishResult =
 export async function executePostPublish(
   db: SupabaseClient,
   post: PublishRow,
-  handle: string | null,
+  conn: Conn,
   disableAutoOnError: boolean,
-  budgetMs = 8000,
-  conn: Conn | null = null
+  budgetMs = 8000
 ): Promise<PublishResult> {
   const nowIso = new Date().toISOString();
   const staleIso = new Date(Date.now() - 5 * 60_000).toISOString();
@@ -50,7 +49,7 @@ export async function executePostPublish(
   const state = (claimed.ig_publish_state as PublishState | null) ?? null;
 
   try {
-    const r = await publishStep(handle || "", post, state, budgetMs, conn);
+    const r = await publishStep(post, state, budgetMs, conn);
     if (!r.done) {
       await db.from("posts").update({ ig_publish_state: r.state, publishing_at: null }).eq("id", post.id);
       return { ok: true, status: "pending" };

@@ -2,13 +2,13 @@
 import { useCallback, useEffect, useState } from "react";
 import { supabase } from "@/lib/supabase";
 
-// ID do portfólio da agência (BM 01).
+// ID do portfólio BM 01 (só a agência 1 usa; as outras conectam o próprio portfólio em Equipe).
 const BM_ID = process.env.NEXT_PUBLIC_META_BUSINESS_ID || "127332206527540";
 
 type Status = "checking" | "connected" | "waiting" | "off" | "error";
 type Check = { status: Status; via?: "bm" | "cliente"; username?: string; loginReady?: boolean; detail?: string };
 
-/** Confere se o Instagram do cliente já está acessível (pelo BM 01 ou pelo link de acesso). */
+/** Confere se o Instagram do cliente já está acessível (pelo portfólio Meta da agência ou pelo link de acesso). */
 export async function checkConnection(clientId: string): Promise<Check> {
   const { data } = await supabase.auth.getSession();
   const jwt = data.session?.access_token;
@@ -20,7 +20,7 @@ export async function checkConnection(clientId: string): Promise<Check> {
   if ((j.via === "bm" || j.via === "cliente") && !j.error) return { ...base, status: "connected", via: j.via };
   if (j.via === "cliente" && j.error) return { ...base, status: "error", via: "cliente", detail: `A conexão parou de funcionar: ${j.error}` };
   if (!j.configured) return { ...base, status: "off" };
-  return { ...base, status: "waiting" };
+  return { ...base, status: "waiting", detail: j.error || undefined };
 }
 
 export default function ConnectInstagram({ clientId, handle, onClose }: { clientId: string; handle: string; onClose?: () => void }) {
@@ -28,6 +28,7 @@ export default function ConnectInstagram({ clientId, handle, onClose }: { client
   const [connectToken, setConnectToken] = useState<string | null>(null);
   const [copied, setCopied] = useState("");
   const [confirmOff, setConfirmOff] = useState(false);
+  const [agencyId, setAgencyId] = useState<number | null>(null);
 
   const check = useCallback(async () => {
     setC((x) => ({ ...x, status: "checking" }));
@@ -36,7 +37,10 @@ export default function ConnectInstagram({ clientId, handle, onClose }: { client
 
   useEffect(() => {
     check();
-    supabase.from("clients").select("connect_token").eq("id", clientId).single().then(({ data }) => setConnectToken(data?.connect_token ?? null));
+    supabase.from("clients").select("connect_token,agency_id").eq("id", clientId).single().then(({ data }) => {
+      setConnectToken(data?.connect_token ?? null);
+      setAgencyId((data as { agency_id?: number } | null)?.agency_id ?? null);
+    });
   }, [check, clientId]);
 
   const h = handle.replace(/^@/, "");
@@ -62,7 +66,7 @@ export default function ConnectInstagram({ clientId, handle, onClose }: { client
       {c.status === "connected" ? (
         <div className="mt-4 space-y-4 text-sm">
           <p>
-            Conectado em <b>@{c.username || h}</b> ({c.via === "cliente" ? "pelo link de acesso" : "pelo BM 01"}).
+            Conectado em <b>@{c.username || h}</b> ({c.via === "cliente" ? "pelo link de acesso" : "pelo portfólio Meta da agência"}).
             O card, engajamentos, publicações e agendamentos já usam essa conta.
           </p>
           {url && (
@@ -85,7 +89,7 @@ export default function ConnectInstagram({ clientId, handle, onClose }: { client
         </div>
       ) : (
         <>
-          <p className="mt-2 text-sm text-mute">Use o link de acesso desta página ou vincule a conta diretamente no BM 01 da agência.</p>
+          <p className="mt-2 text-sm text-mute">Use o link de acesso desta página ou vincule a conta diretamente no portfólio Meta da agência.</p>
           {c.status === "error" && <p className="mt-3 text-sm text-bad">{c.detail}</p>}
 
           <section className="mt-5 rounded-xl border border-line bg-paper/50 p-4">
@@ -98,27 +102,36 @@ export default function ConnectInstagram({ clientId, handle, onClose }: { client
             </div>
             {!c.loginReady && (
               <p className="mt-2 text-xs text-warn">
-                Login direto pelo link aguarda <code className="text-ink">META_LOGIN_CONFIG_ID</code> e <code className="text-ink">META_APP_SECRET</code> na Vercel. Enquanto isso, conecte pelo BM 01 abaixo.
+                Login direto pelo link aguarda <code className="text-ink">META_LOGIN_CONFIG_ID</code> e <code className="text-ink">META_APP_SECRET</code> na Vercel. Enquanto isso, conecte pelo portfólio Meta da agência abaixo.
               </p>
             )}
           </section>
 
           <details className="mt-4 rounded-xl border border-line p-4" open={!c.loginReady}>
-            <summary className="cursor-pointer text-sm font-bold">Conectar pelo BM 01 (equipe)</summary>
-            <ol className="mt-3 list-decimal space-y-2 pl-4 text-sm text-mute">
-              <li>
-                Garanta que {label} esteja no portfólio <b className="text-ink">BM 01</b> (ID <code className="text-ink">{BM_ID}</code>).
-                <button type="button" className="ml-2 text-xs font-semibold text-accent underline" onClick={() => copy("bm", BM_ID)}>
-                  {copied === "bm" ? "ID copiado ✓" : "Copiar ID"}
-                </button>
-              </li>
-              <li>
-                No BM 01: <b className="text-ink">Usuários do sistema → usuário do AprovaPost → Atribuir ativos → Contas do Instagram</b> → marque {label} (Conteúdo e Insights).
-              </li>
-            </ol>
-            <a className="mt-3 inline-block text-xs font-semibold text-ink underline" href={`https://business.facebook.com/settings/?business_id=${BM_ID}`} target="_blank" rel="noopener">
-              Abrir configurações do BM 01 ↗
-            </a>
+            <summary className="cursor-pointer text-sm font-bold">Conectar pelo portfólio Meta da agência (equipe)</summary>
+            {agencyId === 1 ? (
+              <>
+                <ol className="mt-3 list-decimal space-y-2 pl-4 text-sm text-mute">
+                  <li>
+                    Garanta que {label} esteja no portfólio <b className="text-ink">BM 01</b> (ID <code className="text-ink">{BM_ID}</code>).
+                    <button type="button" className="ml-2 text-xs font-semibold text-accent underline" onClick={() => copy("bm", BM_ID)}>
+                      {copied === "bm" ? "ID copiado ✓" : "Copiar ID"}
+                    </button>
+                  </li>
+                  <li>
+                    No BM 01: <b className="text-ink">Usuários do sistema → usuário do AprovaPost → Atribuir ativos → Contas do Instagram</b> → marque {label} (Conteúdo e Insights).
+                  </li>
+                </ol>
+                <a className="mt-3 inline-block text-xs font-semibold text-ink underline" href={`https://business.facebook.com/settings/?business_id=${BM_ID}`} target="_blank" rel="noopener">
+                  Abrir configurações do BM 01 ↗
+                </a>
+              </>
+            ) : (
+              <ol className="mt-3 list-decimal space-y-2 pl-4 text-sm text-mute">
+                <li>Conecte o portfólio Meta da agência em <a className="font-semibold text-ink underline" href="/equipe">Equipe → Portfólio Meta</a> (só o dono).</li>
+                <li>No portfólio da agência, coloque {label} em <b className="text-ink">Contas do Instagram</b> e compartilhe com o AprovaPost ao conectar.</li>
+              </ol>
+            )}
           </details>
 
           <div className="mt-5 flex flex-wrap items-center gap-3">

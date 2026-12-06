@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
-import { engagement, token } from "@/lib/instagram";
-import { getConn } from "@/lib/connections";
+import { engagement } from "@/lib/instagram";
+import { resolveConn } from "@/lib/connections";
 
 const URL = process.env.NEXT_PUBLIC_SUPABASE_URL || "https://mabncfdhybsoncqytpzv.supabase.co";
 const KEY = process.env.NEXT_PUBLIC_SUPABASE_KEY || "sb_publishable_sADGJ7FaR7IyrvmNpx641w_rAVb_Fca";
@@ -18,18 +18,17 @@ export async function GET(req: NextRequest) {
   const { data: m } = await db.from("members").select("user_id").eq("user_id", u.user.id).maybeSingle();
   if (!m) return NextResponse.json({ error: "sem acesso" }, { status: 403 });
 
-  const { data: c } = await db.from("clients").select("handle").eq("id", clientId).maybeSingle();
+  const { data: c } = await db.from("clients").select("id").eq("id", clientId).maybeSingle();
   if (!c) return NextResponse.json({ error: "cliente não encontrado" }, { status: 404 });
 
-  const conn = await getConn(clientId);
-  if (!token() && !conn) return NextResponse.json({ configured: false });
-  if (!c.handle && !conn) return NextResponse.json({ configured: true, error: "Cliente sem @ cadastrado." });
+  const { conn, reason } = await resolveConn(clientId);
+  if (!conn) return NextResponse.json({ configured: true, error: reason || "Instagram não conectado." });
 
   const rawDays = Number(req.nextUrl.searchParams.get("days") || "30");
   const days = rawDays === 7 ? 7 : 30;
 
   try {
-    const data = await engagement(c.handle || "", days, conn);
+    const data = await engagement(conn, days);
     return NextResponse.json({ configured: true, ...data });
   } catch (e) {
     const msg = e instanceof Error ? e.message : "Erro ao ler engajamento.";

@@ -1,8 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
-import { token } from "@/lib/instagram";
 import { executePostPublish, PUBLISH_COLUMNS, type PublishRow } from "@/lib/instagram-publish";
-import { getConn } from "@/lib/connections";
+import { resolveConn } from "@/lib/connections";
 
 export const maxDuration = 30;
 
@@ -44,10 +43,9 @@ export async function POST(req: NextRequest) {
     }
   }
 
-  const { data: client } = await db.from("clients").select("handle").eq("id", post.client_id).maybeSingle();
-  const conn = await getConn(post.client_id);
-  if (!conn && !token()) return NextResponse.json({ error: "Instagram deste cliente não está conectado." }, { status: 400 });
-  const res = await executePostPublish(db, post as PublishRow, client?.handle || null, false, 8000, conn);
+  const { conn, reason } = await resolveConn(post.client_id);
+  if (!conn) return NextResponse.json({ error: reason || "Instagram deste cliente não está conectado." }, { status: 400 });
+  const res = await executePostPublish(db, post as PublishRow, conn, false, 8000);
   if (!res.ok) return NextResponse.json({ error: res.error }, { status: 400 });
 
   // status "pending": a Meta ainda está processando; o agendador termina em 1–2 min.

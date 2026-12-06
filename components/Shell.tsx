@@ -71,7 +71,7 @@ export default function Shell({ children }: { children: React.ReactNode }) {
         <div className="card max-w-md p-8">
           <Logo />
           <h1 className="mt-6 text-2xl font-bold">Sem acesso ainda</h1>
-          <p className="mt-2 text-mute">A conta <b className="text-ink">{email}</b> não está na equipe. Peça para alguém da equipe adicionar este e-mail em Equipe e depois entre de novo.</p>
+          <p className="mt-2 text-mute">O AprovaPost funciona só por convite, e a conta <b className="text-ink">{email}</b> ainda não está em nenhuma agência. Peça ao dono da sua agência para convidar este e-mail em Equipe e depois entre de novo.</p>
           <button className="btn mt-6" onClick={out}>Sair</button>
         </div>
       </div>

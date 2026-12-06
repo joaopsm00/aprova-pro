@@ -68,4 +68,4 @@ export type Delivery = {
   approved_by?: string | null;
 };
 
-export type Agency = { name: string; logo_url: string | null; accent: string; reminders: string };
+export type Agency = { id: number; name: string; logo_url: string | null; accent: string; reminders: string };

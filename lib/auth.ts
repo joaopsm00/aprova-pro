@@ -7,13 +7,13 @@ import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 const URL = process.env.NEXT_PUBLIC_SUPABASE_URL || "https://mabncfdhybsoncqytpzv.supabase.co";
 const KEY = process.env.NEXT_PUBLIC_SUPABASE_KEY || "sb_publishable_sADGJ7FaR7IyrvmNpx641w_rAVb_Fca";
 
-export async function requireMember(req: NextRequest): Promise<{ db: SupabaseClient; userId: string } | NextResponse> {
+export async function requireMember(req: NextRequest): Promise<{ db: SupabaseClient; userId: string; agencyId: number; role: string } | NextResponse> {
   const jwt = req.headers.get("authorization")?.replace(/^Bearer\s+/i, "") || "";
   if (!jwt) return NextResponse.json({ error: "Faça login de novo." }, { status: 401 });
   const db = createClient(URL, KEY, { global: { headers: { Authorization: `Bearer ${jwt}` } }, auth: { persistSession: false } });
   const { data: u } = await db.auth.getUser(jwt);
   if (!u.user) return NextResponse.json({ error: "Sessão expirada. Faça login de novo." }, { status: 401 });
-  const { data: m } = await db.from("members").select("user_id").eq("user_id", u.user.id).maybeSingle();
+  const { data: m } = await db.from("members").select("user_id,agency_id,role").eq("user_id", u.user.id).maybeSingle();
   if (!m) return NextResponse.json({ error: "Sem acesso." }, { status: 403 });
-  return { db, userId: u.user.id };
+  return { db, userId: u.user.id, agencyId: m.agency_id as number, role: m.role as string };
 }

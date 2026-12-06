@@ -17,12 +17,14 @@ export type IgPost = {
   timestamp: string;
 };
 
-export const token = () => process.env.META_SYSTEM_TOKEN || "";
+/** Token do BM 01 na Vercel. Só vale para a agência 1 (ALLIANCE): quem decide é lib/connections.ts. */
+export const envBmToken = () => process.env.META_SYSTEM_TOKEN || "";
 
 /** Conta conectada pelo próprio cliente (login unificado): id da conta + token dela. */
-export type Conn = { igId: string; username: string; token: string };
+/** Instagram resolvido para um cliente: a conta e o token que fala com ela (do cliente ou do BM da agência). */
+export type Conn = { igId: string; username: string; token: string; via: "bm" | "cliente" };
 
-async function get<T>(path: string, params: Record<string, string> = {}, tk: string = token()): Promise<T> {
+async function get<T>(path: string, params: Record<string, string>, tk: string): Promise<T> {
   const qs = new URLSearchParams({ ...params, access_token: tk });
   const r = await fetch(`${GRAPH}/${path}?${qs}`, { cache: "no-store" });
   const j = await r.json().catch(() => ({}));
@@ -30,7 +32,7 @@ async function get<T>(path: string, params: Record<string, string> = {}, tk: str
   return j as T;
 }
 
-async function post<T>(path: string, params: Record<string, string> = {}, tk: string = token()): Promise<T> {
+async function post<T>(path: string, params: Record<string, string>, tk: string): Promise<T> {
   const body = new URLSearchParams({ ...params, access_token: tk });
   const r = await fetch(`${GRAPH}/${path}`, {
     method: "POST",
@@ -48,12 +50,14 @@ const clean = (h: string) => h.trim().replace(/^@/, "").toLowerCase();
 type Acc = { id: string; username: string; name?: string; profile_picture_url?: string };
 const toAcc = (a: Acc): IgAccount => ({ id: a.id, username: a.username, name: a.name, picture: a.profile_picture_url });
 
-// Contas do Instagram que o token enxerga. Cache curto em memória.
+// Contas do Instagram que um token de BM enxerga. Cache curto em memória, separado por token
+// (cada agência tem o seu BM: nunca misturar).
 // 1) Login unificado: contas atribuídas direto ao token (não exige Página do Facebook).
 // 2) Modelo antigo: contas ligadas a Páginas que o token administra.
-let cache: { at: number; list: IgAccount[] } | null = null;
-export async function accounts(refresh = false): Promise<IgAccount[]> {
-  if (!refresh && cache && Date.now() - cache.at < 10 * 60_000) return cache.list;
+const cache = new Map<string, { at: number; list: IgAccount[] }>();
+export async function accounts(tk: string, refresh = false): Promise<IgAccount[]> {
+  const hit = cache.get(tk);
+  if (!refresh && hit && Date.now() - hit.at < 10 * 60_000) return hit.list;
   const list: IgAccount[] = [];
   const errors: string[] = [];
 
@@ -62,7 +66,8 @@ export async function accounts(refresh = false): Promise<IgAccount[]> {
     for (let i = 0; i < 10; i++) {
       const j = await get<{ data: Acc[]; paging?: { cursors?: { after?: string }; next?: string } }>(
         "me/assigned_instagram_accounts",
-        { fields: "id,username,name,profile_picture_url", limit: "100", ...(after ? { after } : {}) }
+        { fields: "id,username,name,profile_picture_url", limit: "100", ...(after ? { after } : {}) },
+        tk
       );
       for (const a of j.data || []) if (a.username && !list.some((x) => x.id === a.id)) list.push(toAcc(a));
       after = j.paging?.next ? j.paging.cursors?.after || "" : "";
@@ -70,19 +75,29 @@ export async function accounts(refresh = false): Promise<IgAccount[]> {
     }
   } catch (e) { errors.push(e instanceof Error ? e.message : String(e)); }
 
-  try { await viaPages(list); } catch (e) { errors.push(e instanceof Error ? e.message : String(e)); }
+  try { await viaPages(list, tk); } catch (e) { errors.push(e instanceof Error ? e.message : String(e)); }
 
   if (!list.length && errors.length) throw new Error(`Meta: ${errors.join(" | ")}`);
-  cache = { at: Date.now(), list };
+  cache.set(tk, { at: Date.now(), list });
   return list;
 }
 
-async function viaPages(list: IgAccount[]) {
+/** Procura o @ entre as contas do BM (tenta de novo sem cache se não achar). */
+export async function findInBm(tk: string, handle: string): Promise<IgAccount | null> {
+  const h = clean(handle);
+  if (!h || !tk) return null;
+  return (await accounts(tk)).find((a) => a.username.toLowerCase() === h)
+    ?? (await accounts(tk, true)).find((a) => a.username.toLowerCase() === h)
+    ?? null;
+}
+
+async function viaPages(list: IgAccount[], tk: string) {
   let after = "";
   for (let i = 0; i < 10; i++) {
     const j = await get<{ data: { instagram_business_account?: { id: string; username: string; name?: string; profile_picture_url?: string } }[]; paging?: { cursors?: { after?: string }; next?: string } }>(
       "me/accounts",
-      { fields: "instagram_business_account{id,username,name,profile_picture_url}", limit: "100", ...(after ? { after } : {}) }
+      { fields: "instagram_business_account{id,username,name,profile_picture_url}", limit: "100", ...(after ? { after } : {}) },
+      tk
     );
     for (const p of j.data || []) {
       const ig = p.instagram_business_account;
@@ -107,37 +122,11 @@ const toPost = (m: Raw): IgPost => ({
   timestamp: m.timestamp,
 });
 
-// Últimos posts de um @. Se a conta estiver no BM, lê direto; senão, usa a descoberta de negócios
-// (funciona para qualquer conta comercial ou de criador pública, a partir de uma conta nossa).
-export async function latest(handle: string, n = 3, conn?: Conn | null): Promise<{ account: IgAccount | null; posts: IgPost[]; via: "bm" | "cliente" | "discovery" }> {
-  if (conn) {
-    const a = await get<Acc>(conn.igId, { fields: "id,username,name,profile_picture_url" }, conn.token);
-    const j = await get<{ data: Raw[] }>(`${conn.igId}/media`, { fields: FIELDS, limit: String(n) }, conn.token);
-    return { account: toAcc(a), posts: (j.data || []).map(toPost), via: "cliente" };
-  }
-  const h = clean(handle);
-  const list = await accounts();
-  const own = list.find((a) => a.username.toLowerCase() === h);
-  if (own) {
-    const j = await get<{ data: Raw[] }>(`${own.id}/media`, { fields: FIELDS, limit: String(n) });
-    return { account: own, posts: (j.data || []).map(toPost), via: "bm" };
-  }
-  const outside = `@${h} ainda não está no BM 01. Adicione o Instagram em Configurações do negócio → Contas do Instagram e atribua ao usuário do sistema.`;
-  if (!list.length) throw new Error("O token não enxerga nenhuma conta do Instagram.");
-  let j: { business_discovery: { id: string; username: string; name?: string; profile_picture_url?: string; media?: { data: Raw[] } } };
-  try {
-    j = await get(
-      list[0].id,
-      { fields: `business_discovery.username(${h}){id,username,name,profile_picture_url,media.limit(${n}){${DISCOVERY_FIELDS}}}` }
-    );
-  } catch (e) {
-    // Em Acesso Padrão a descoberta de negócios responde (#10). Nesse caso, a saída é pôr a conta no BM.
-    const msg = e instanceof Error ? e.message : "";
-    if (/\(#10\)|does not have permission/i.test(msg)) throw new Error(outside);
-    throw e;
-  }
-  const b = j.business_discovery;
-  return { account: { id: b.id, username: b.username, name: b.name, picture: b.profile_picture_url }, posts: (b.media?.data || []).map(toPost), via: "discovery" };
+// Últimos posts da conta resolvida para o cliente (conexão do cliente ou BM da agência).
+export async function latest(conn: Conn, n = 3): Promise<{ account: IgAccount | null; posts: IgPost[]; via: "bm" | "cliente" }> {
+  const a = await get<Acc>(conn.igId, { fields: "id,username,name,profile_picture_url" }, conn.token);
+  const j = await get<{ data: Raw[] }>(`${conn.igId}/media`, { fields: FIELDS, limit: String(n) }, conn.token);
+  return { account: toAcc(a), posts: (j.data || []).map(toPost), via: conn.via };
 }
 
 export type IgEngagementPost = IgPost & {
@@ -205,23 +194,8 @@ async function followerInsights(igId: string, tk: string, days: number): Promise
 }
 
 /** Resumo de engajamento da conta no período (curtidas, comentários, seguidores e insights). */
-export async function engagement(handle: string, days = 30, conn?: Conn | null): Promise<IgEngagement> {
-  let igId = "";
-  let tk = token();
-  let via: "bm" | "cliente" = "bm";
-
-  if (conn) {
-    igId = conn.igId;
-    tk = conn.token;
-    via = "cliente";
-  } else {
-    const h = clean(handle);
-    if (!h) throw new Error("Cliente sem @ cadastrado.");
-    const list = await accounts();
-    const own = list.find((a) => a.username.toLowerCase() === h);
-    if (!own) throw new Error(`@${h} ainda não está conectado ao BM 01 ou pelo link do cliente.`);
-    igId = own.id;
-  }
+export async function engagement(conn: Conn, days = 30): Promise<IgEngagement> {
+  const igId = conn.igId, tk = conn.token, via = conn.via;
 
   const cutoff = Date.now() - days * 86400_000;
   const acc = await get<AccEng>(igId, { fields: "id,username,name,profile_picture_url,followers_count,media_count" }, tk);
@@ -394,15 +368,6 @@ export type PublishStep =
 
 const MAX_MINUTES = 30;
 
-async function findAccount(handle: string): Promise<IgAccount> {
-  const h = clean(handle);
-  if (!h) throw new Error("Cliente sem @ cadastrado.");
-  let own = (await accounts()).find((a) => a.username.toLowerCase() === h);
-  if (!own) own = (await accounts(true)).find((a) => a.username.toLowerCase() === h);
-  if (!own) throw new Error(`@${h} não está conectado ao BM 01 (ou sem permissão no token).`);
-  return own;
-}
-
 async function containerStatus(id: string, tk: string): Promise<"ready" | "waiting"> {
   const st = await get<{ status_code?: string; status?: string }>(id, { fields: "status_code,status" }, tk);
   if (st.status_code === "FINISHED" || st.status_code === "PUBLISHED") return "ready";
@@ -413,9 +378,9 @@ async function containerStatus(id: string, tk: string): Promise<"ready" | "waiti
 }
 
 /** Passo 1: envia a mídia para a Meta e devolve o estado. Não espera o processamento. */
-async function startPublish(handle: string, p: PublishablePost, conn: Conn | null, tk: string): Promise<PublishState> {
+async function startPublish(p: PublishablePost, conn: Conn, tk: string): Promise<PublishState> {
   if (!tk) throw new Error("Instagram não conectado (sem token).");
-  const own = conn ? { id: conn.igId, username: conn.username } : await findAccount(handle);
+  const own = { id: conn.igId, username: conn.username };
   const caption = p.caption?.trim() || "";
   const cap: Record<string, string> = caption ? { caption } : {};
   const base = { ig: own.id, username: own.username, startedAt: new Date().toISOString() };
@@ -473,12 +438,11 @@ async function advancePublish(s: PublishState, p: PublishablePost, tk: string): 
  * Avança a publicação de um post o quanto der dentro de `budgetMs`.
  * Sem estado, começa do zero. Se o tempo acabar, devolve o estado para continuar depois.
  */
-export async function publishStep(handle: string, p: PublishablePost, state: PublishState | null, budgetMs = 8000, conn: Conn | null = null): Promise<PublishStep> {
+export async function publishStep(p: PublishablePost, state: PublishState | null, budgetMs: number, conn: Conn): Promise<PublishStep> {
   const t0 = Date.now();
-  // Conta conectada pelo cliente usa o token dela; senão, o token do BM.
-  const tk = conn ? conn.token : token();
-  if (state && conn && state.ig !== conn.igId) state = null; // conexão mudou no meio: recomeça
-  let s = state ?? (await startPublish(handle, p, conn, tk));
+  const tk = conn.token;
+  if (state && state.ig !== conn.igId) state = null; // conta mudou no meio: recomeça
+  let s = state ?? (await startPublish(p, conn, tk));
   for (;;) {
     const r = await advancePublish(s, p, tk);
     if (r.done) return r;
@@ -488,14 +452,9 @@ export async function publishStep(handle: string, p: PublishablePost, state: Pub
   }
 }
 
-/** Perfil (nome e foto) de um @ que o token enxerga pelo BM. Sem acesso, devolve null. */
-export async function profile(handle: string, conn?: Conn | null): Promise<IgAccount | null> {
-  if (conn) return toAcc(await get<Acc>(conn.igId, { fields: "id,username,name,profile_picture_url" }, conn.token));
-  const h = clean(handle);
-  if (!h || !token()) return null;
-  return (await accounts()).find((a) => a.username.toLowerCase() === h)
-    ?? (await accounts(true)).find((a) => a.username.toLowerCase() === h)
-    ?? null;
+/** Perfil (nome e foto) da conta resolvida. */
+export async function profile(conn: Conn): Promise<IgAccount> {
+  return toAcc(await get<Acc>(conn.igId, { fields: "id,username,name,profile_picture_url" }, conn.token));
 }
 
 /* ---------- Login unificado (o cliente conecta a própria conta) ---------- */

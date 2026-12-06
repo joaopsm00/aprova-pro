@@ -1,9 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createHash, timingSafeEqual } from "node:crypto";
 import { createClient } from "@supabase/supabase-js";
-import { token } from "@/lib/instagram";
 import { executePostPublish, PUBLISH_COLUMNS, type PublishRow } from "@/lib/instagram-publish";
-import { getConn } from "@/lib/connections";
+import { resolveConn } from "@/lib/connections";
 
 export const maxDuration = 30;
 
@@ -41,9 +40,6 @@ async function run(req: NextRequest) {
   if (error) return NextResponse.json({ error: error.message }, { status: 500 });
   if (!due?.length) return NextResponse.json({ processed: 0, published: 0, errors: [] });
 
-  const clientIds = Array.from(new Set(due.map((p) => p.client_id)));
-  const { data: clients } = await db.from("clients").select("id,handle").in("id", clientIds);
-  const handleById = Object.fromEntries((clients || []).map((c) => [c.id, c.handle as string | null]));
 
   // Cada chamada trabalha ~8 s no total; o que não terminar continua no minuto seguinte.
   const t0 = Date.now();
@@ -53,8 +49,15 @@ async function run(req: NextRequest) {
   for (const row of due as unknown as PublishRow[]) {
     const left = 8000 - (Date.now() - t0);
     if (left < 2500) { pending++; continue; }
-    const conn = await getConn(row.client_id);
-    const res = await executePostPublish(db, row, handleById[row.client_id] || null, true, left, conn);
+    // cada post usa o Instagram do próprio cliente ou o BM da agência dele
+    const { conn, reason } = await resolveConn(row.client_id);
+    if (!conn) {
+      const msg = reason || "Instagram não conectado.";
+      await db.from("posts").update({ publish_error: msg, auto_publish: false, ig_publish_state: null }).eq("id", row.id);
+      errors.push({ postId: row.id, error: msg });
+      continue;
+    }
+    const res = await executePostPublish(db, row, conn, true, left);
     if (!res.ok) errors.push({ postId: row.id, error: res.error });
     else if (res.status === "published") published++;
     else pending++;

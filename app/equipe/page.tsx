@@ -3,6 +3,8 @@ import { useEffect, useState } from "react";
 import Shell from "@/components/Shell";
 import { supabase, type Agency } from "@/lib/supabase";
 import { thumb } from "@/lib/drive";
+import MetaPortfolio from "@/components/MetaPortfolio";
+import AgencyInvites from "@/components/AgencyInvites";
 
 type Member = { user_id: string; email: string; role: string };
 
@@ -34,7 +36,7 @@ function Team() {
     const raw = ag.logo_url?.trim() || "";
     const id = fileId(raw);
     const logo = id ? thumb(id, 1000) : raw || null;
-    await supabase.from("agency").update({ name: ag.name, reminders: ag.reminders, logo_url: logo }).eq("id", 1);
+    await supabase.from("agency").update({ name: ag.name, reminders: ag.reminders, logo_url: logo }).eq("id", ag.id);
     setAg({ ...ag, logo_url: logo });
     setSaved(true); setTimeout(() => setSaved(false), 2000);
   };
@@ -94,6 +96,8 @@ function Team() {
           <p className="mt-4 text-sm text-mute">Só o dono da conta convida ou remove pessoas da equipe.</p>
         )}
       </section>
+      <MetaPortfolio />
+      <AgencyInvites />
     </div>
   );
 }

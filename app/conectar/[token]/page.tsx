@@ -18,11 +18,13 @@ export default async function Conectar({ params, searchParams }: Props) {
   if (/^[0-9a-f-]{36}$/i.test(token)) {
     try {
       const db = serviceDb();
-      const [c, a] = await Promise.all([
-        db.from("clients").select("name,handle,color,avatar_url").eq("connect_token", token).maybeSingle(),
-        db.from("agency").select("name,logo_url,accent").single(),
-      ]);
-      client = c.data; agency = a.data;
+      const c = await db.from("clients").select("name,handle,color,avatar_url,agency_id").eq("connect_token", token).maybeSingle();
+      if (c.data) {
+        // marca da agência dona do cliente (não de outra agência)
+        const a = await db.from("agency").select("name,logo_url,accent").eq("id", c.data.agency_id).maybeSingle();
+        const { agency_id: _a, ...rest } = c.data;
+        client = rest; agency = a.data;
+      }
     } catch { /* sem chave do servidor: cai no "indisponível" */ }
   }
 
