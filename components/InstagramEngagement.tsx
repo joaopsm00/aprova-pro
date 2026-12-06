@@ -203,7 +203,7 @@ export default function InstagramEngagement({ clientId, clientName }: { clientId
     <div class="hero">
       <p class="eyebrow">Resumo do Instagram</p>
       <h1>${esc(clientName)}</h1>
-      <p class="sub">@${esc(res.account.username)} · ${stats.n} ${stats.n === 1 ? "publicação" : "publicações"}</p>
+      <p class="sub">@${esc(res.account.username)} · ${stats.n} ${stats.n === 1 ? "publicação" : "publicações"} · resultados orgânicos (sem anúncios)</p>
     </div>
 
     <div class="kpis">
@@ -330,6 +330,7 @@ export default function InstagramEngagement({ clientId, clientName }: { clientId
           sub={res?.hasInsights ? `${fmt(stats.saved)} salvamentos · ${fmt(stats.shares)} compartilhamentos` : "precisa de instagram_manage_insights"}
         />
       </div>
+      <p className="-mt-3 text-xs text-mute">Resultados orgânicos. Em post turbinado, a parte paga (anúncio) não vem pela API do Instagram: o painel do Instagram mostra os números somados.</p>
 
       {/* Por formato + lista */}
       <div className="grid gap-6 lg:grid-cols-[300px_minmax(0,1fr)]">

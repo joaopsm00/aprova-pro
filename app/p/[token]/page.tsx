@@ -2,8 +2,9 @@
 import { useParams } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Mark } from "@/components/Logo";
+import ReelPlayer from "@/components/ReelPlayer";
 import { supabase, type Kind, type Media } from "@/lib/supabase";
-import { KIND_LABEL, coverOf, folderUrl, previewUrl, thumb, viewUrl } from "@/lib/drive";
+import { KIND_LABEL, coverOf, folderUrl, thumb, viewUrl } from "@/lib/drive";
 import { WEEKDAYS, addDays, dayKey, ddmm, fmtTime, mondayOf, weekdayOf } from "@/lib/dates";
 
 type P = { id: string; kind: Kind; number: number; title: string | null; caption: string | null; scheduled_at: string | null; video_id: string | null; cover_id: string | null; media: Media[]; folder_id: string | null; approval: "pendente" | "aprovado" | "ajuste"; approval_note: string | null };
@@ -278,6 +279,17 @@ function Viewer({ p, posts, onClose, onGo, canReview, onReview }: { p: P; posts:
     if (ok) { setAsking(false); setNote(""); } else setErr("Não foi possível enviar. Recarregue a página e tente de novo.");
   };
   const [i, setI] = useState(0);
+  // Reels no celular: tela cheia, estilo Instagram, com a aprovação por cima do vídeo
+  const [isMobile, setIsMobile] = useState(false);
+  useEffect(() => {
+    const m = window.matchMedia("(max-width: 767px)");
+    const f = () => setIsMobile(m.matches);
+    f(); m.addEventListener("change", f);
+    return () => m.removeEventListener("change", f);
+  }, []);
+  const full = p.kind === "reels" && !!p.video_id && isMobile;
+  const [capOpen, setCapOpen] = useState(false);
+  useEffect(() => { setCapOpen(false); }, [p.id]);
   const idx = posts.findIndex((x) => x.id === p.id);
   useEffect(() => {
     setI(0); ref.current?.scrollTo({ left: 0 });
@@ -294,11 +306,11 @@ function Viewer({ p, posts, onClose, onGo, canReview, onReview }: { p: P; posts:
   const drive = p.video_id ? viewUrl(p.video_id) : p.folder_id ? folderUrl(p.folder_id) : p.media[0] ? viewUrl(p.media[0].id) : null;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/85 p-3 backdrop-blur-sm" onClick={onClose} role="dialog" aria-modal="true">
-      <div className="card grid max-h-full w-full max-w-4xl overflow-hidden md:grid-cols-[minmax(0,1fr)_340px]" onClick={(e) => e.stopPropagation()}>
-        <div className="relative grid place-items-center bg-black">
+    <div className={`fixed inset-0 z-50 flex items-center justify-center bg-black/85 backdrop-blur-sm ${full ? "p-0" : "p-3"}`} onClick={onClose} role="dialog" aria-modal="true">
+      <div className={full ? "relative h-dvh w-full overflow-hidden bg-black" : "card grid max-h-full w-full max-w-4xl overflow-y-auto md:overflow-hidden md:grid-cols-[minmax(0,1fr)_340px]"} onClick={(e) => e.stopPropagation()}>
+        <div className={full ? "absolute inset-0" : "relative grid place-items-center bg-black"}>
           {p.kind === "reels" && p.video_id ? (
-            <iframe src={previewUrl(p.video_id)} className="aspect-[9/16] h-[min(78vh,720px)] max-w-full" allow="autoplay; fullscreen" allowFullScreen title={p.title || "Reels"} />
+            <ReelPlayer key={p.video_id} id={p.video_id} title={p.title || "Reels"} mobile={full} className={full ? "size-full" : "aspect-[9/16] h-[min(78vh,720px)] max-w-full"} />
           ) : p.kind === "carrossel" && slides.length ? (
             <>
               <div ref={ref} className="flex aspect-[4/5] w-full snap-x snap-mandatory overflow-x-auto [scrollbar-width:none]" onScroll={(e) => setI(Math.round(e.currentTarget.scrollLeft / e.currentTarget.clientWidth))}>
@@ -313,24 +325,36 @@ function Viewer({ p, posts, onClose, onGo, canReview, onReview }: { p: P; posts:
               )}
             </>
           ) : coverOf(p) ? (
-            <img src={thumb(coverOf(p)!, 1400)} alt="" className="max-h-[78vh] w-full object-contain" referrerPolicy="no-referrer" />
+            <img src={thumb(coverOf(p)!, 1400)} alt="" className="max-h-[60dvh] w-full object-contain md:max-h-[78vh]" referrerPolicy="no-referrer" />
           ) : (
             <p className="p-16 text-center text-mute">{p.kind === "reels" ? "Vídeo ainda em produção." : "Arte ainda em produção."}</p>
           )}
         </div>
-        <div className="flex max-h-[78vh] flex-col overflow-y-auto p-5">
+        {full && (
+          <button onClick={onClose} aria-label="Fechar" className="absolute right-3 top-3 z-10 grid size-10 place-items-center rounded-full bg-black/60 text-2xl text-white ring-1 ring-white/20">×</button>
+        )}
+        <div className={full
+          ? "absolute inset-x-0 bottom-0 flex max-h-[75dvh] flex-col overflow-y-auto bg-gradient-to-t from-black via-black/85 to-transparent p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] pt-24"
+          : "flex flex-col p-5 md:max-h-[78vh] md:overflow-y-auto"}>
           <div className="flex items-start justify-between gap-3">
             <div>
               <p className="num text-xs font-bold text-accent">{KIND_LABEL[p.kind]}{p.scheduled_at ? ` · ${WEEKDAYS[weekdayOf(dayKey(p.scheduled_at))]} ${ddmm(dayKey(p.scheduled_at))} às ${fmtTime(p.scheduled_at)}` : ""}</p>
               {p.title && <h3 className="mt-1 text-lg font-bold leading-snug">{p.title}</h3>}
             </div>
-            <button onClick={onClose} aria-label="Fechar" className="-mr-1 grid size-9 shrink-0 place-items-center rounded-full text-2xl text-mute hover:bg-paper hover:text-ink">×</button>
+            {!full && <button onClick={onClose} aria-label="Fechar" className="-mr-1 grid size-9 shrink-0 place-items-center rounded-full text-2xl text-mute hover:bg-paper hover:text-ink">×</button>}
           </div>
-          {p.caption && <p className="mt-4 whitespace-pre-line text-sm leading-relaxed text-ink/90">{p.caption}</p>}
+          {p.caption && (full && !capOpen ? (
+            <button className="mt-2 text-left text-sm leading-relaxed text-ink/90" onClick={() => setCapOpen(true)}>
+              <span className="line-clamp-2">{p.caption}</span>
+              <span className="font-semibold text-mute">mais</span>
+            </button>
+          ) : (
+            <p className={`whitespace-pre-line text-sm leading-relaxed text-ink/90 ${full ? "mt-2" : "mt-4"}`}>{p.caption}</p>
+          ))}
 
           {/* Aprovação do cliente */}
           {canReview && (
-            <div className="mt-5 rounded-xl border border-line bg-paper/60 p-3.5">
+            <div className={`rounded-xl border border-line p-3.5 ${full ? "mt-3 bg-black/60 backdrop-blur-md" : "mt-5 bg-paper/60"}`}>
               {p.approval === "aprovado" ? (
                 <div className="flex items-center justify-between gap-2">
                   <span className="text-sm font-bold text-ok">✓ Você aprovou este post</span>
@@ -363,7 +387,7 @@ function Viewer({ p, posts, onClose, onGo, canReview, onReview }: { p: P; posts:
               {err && <p className="mt-2 text-sm font-semibold text-bad">{err}</p>}
             </div>
           )}
-          <div className="mt-auto flex flex-wrap gap-2 pt-6">
+          <div className={`mt-auto flex flex-wrap gap-2 ${full ? "pt-3" : "pt-6"}`}>
             {drive && <a href={drive} target="_blank" rel="noopener" className="btn">Abrir no Drive</a>}
             <span className="ml-auto flex gap-1">
               <button className="btn px-3" aria-label="Post anterior" disabled={idx <= 0} onClick={() => onGo(posts[idx - 1])}>←</button>
