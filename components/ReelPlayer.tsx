@@ -7,9 +7,8 @@ const originalUrl = (id: string) => `https://drive.usercontent.google.com/downlo
 
 /**
  * Player do reels: toca o arquivo original (qualidade máxima) com controles próprios.
- * Se o arquivo não carregar (erro ou mais de 12 s sem imagem), troca sozinho pelo player do Drive.
- * mobile=true: estilo Instagram (tela cheia, mudo no início, toque pausa, sem controles nativos
- * — o rodapé com os botões de aprovação fica por cima).
+ * Se o arquivo der erro, troca sozinho pelo player do Drive.
+ * mobile=true: estilo Instagram (mudo no início, toque pausa, botão de som, barra de progresso).
  */
 export default function ReelPlayer({ id, title, mobile, className = "" }: { id: string; title: string; mobile: boolean; className?: string }) {
   const v = useRef<HTMLVideoElement>(null);
@@ -19,11 +18,8 @@ export default function ReelPlayer({ id, title, mobile, className = "" }: { id: 
   const [muted, setMuted] = useState(true);
   const [pct, setPct] = useState(0);
 
-  useEffect(() => {
-    setFallback(false); setReady(false); setPct(0); setPaused(false);
-    const t = setTimeout(() => { if (!v.current || v.current.readyState < 2) setFallback(true); }, 12000);
-    return () => clearTimeout(t);
-  }, [id]);
+  // troca pelo player do Drive só se o arquivo der erro de verdade (o iPhone às vezes só baixa o vídeo depois do toque)
+  useEffect(() => { setFallback(false); setReady(false); setPct(0); setPaused(true); }, [id]);
 
   if (fallback) {
     return <iframe src={previewUrl(id)} className={className} allow="autoplay; fullscreen" allowFullScreen title={title} />;
@@ -46,6 +42,7 @@ export default function ReelPlayer({ id, title, mobile, className = "" }: { id: 
         loop={mobile}
         controls={!mobile}
         preload="auto"
+        onLoadedMetadata={() => setReady(true)}
         onLoadedData={() => setReady(true)}
         onError={() => setFallback(true)}
         onPlay={() => setPaused(false)}

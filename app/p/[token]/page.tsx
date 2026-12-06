@@ -307,8 +307,8 @@ function Viewer({ p, posts, onClose, onGo, canReview, onReview }: { p: P; posts:
 
   return (
     <div className={`fixed inset-0 z-50 flex items-center justify-center bg-black/85 backdrop-blur-sm ${full ? "p-0" : "p-3"}`} onClick={onClose} role="dialog" aria-modal="true">
-      <div className={full ? "relative h-dvh w-full overflow-hidden bg-black" : "card grid max-h-full w-full max-w-4xl overflow-y-auto md:overflow-hidden md:grid-cols-[minmax(0,1fr)_340px]"} onClick={(e) => e.stopPropagation()}>
-        <div className={full ? "absolute inset-0" : "relative grid place-items-center bg-black"}>
+      <div className={full ? "flex h-dvh w-full flex-col overflow-hidden bg-black" : "card grid max-h-full w-full max-w-4xl overflow-y-auto md:overflow-hidden md:grid-cols-[minmax(0,1fr)_340px]"} onClick={(e) => e.stopPropagation()}>
+        <div className={full ? "relative min-h-0 flex-1" : "relative grid place-items-center bg-black"}>
           {p.kind === "reels" && p.video_id ? (
             <ReelPlayer key={p.video_id} id={p.video_id} title={p.title || "Reels"} mobile={full} className={full ? "size-full" : "aspect-[9/16] h-[min(78vh,720px)] max-w-full"} />
           ) : p.kind === "carrossel" && slides.length ? (
@@ -330,18 +330,15 @@ function Viewer({ p, posts, onClose, onGo, canReview, onReview }: { p: P; posts:
             <p className="p-16 text-center text-mute">{p.kind === "reels" ? "Vídeo ainda em produção." : "Arte ainda em produção."}</p>
           )}
         </div>
-        {full && (
-          <button onClick={onClose} aria-label="Fechar" className="absolute right-3 top-3 z-10 grid size-10 place-items-center rounded-full bg-black/60 text-2xl text-white ring-1 ring-white/20">×</button>
-        )}
         <div className={full
-          ? "absolute inset-x-0 bottom-0 flex max-h-[75dvh] flex-col overflow-y-auto bg-gradient-to-t from-black via-black/85 to-transparent p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] pt-24"
+          ? "flex max-h-[45dvh] shrink-0 flex-col overflow-y-auto border-t border-line bg-[#0f0d0c] px-4 pb-[max(1rem,env(safe-area-inset-bottom))] pt-3"
           : "flex flex-col p-5 md:max-h-[78vh] md:overflow-y-auto"}>
           <div className="flex items-start justify-between gap-3">
             <div>
               <p className="num text-xs font-bold text-accent">{KIND_LABEL[p.kind]}{p.scheduled_at ? ` · ${WEEKDAYS[weekdayOf(dayKey(p.scheduled_at))]} ${ddmm(dayKey(p.scheduled_at))} às ${fmtTime(p.scheduled_at)}` : ""}</p>
               {p.title && <h3 className="mt-1 text-lg font-bold leading-snug">{p.title}</h3>}
             </div>
-            {!full && <button onClick={onClose} aria-label="Fechar" className="-mr-1 grid size-9 shrink-0 place-items-center rounded-full text-2xl text-mute hover:bg-paper hover:text-ink">×</button>}
+            <button onClick={onClose} aria-label="Fechar" className="-mr-1 grid size-9 shrink-0 place-items-center rounded-full text-2xl text-mute hover:bg-paper hover:text-ink">×</button>
           </div>
           {p.caption && (full && !capOpen ? (
             <button className="mt-2 text-left text-sm leading-relaxed text-ink/90" onClick={() => setCapOpen(true)}>
@@ -354,7 +351,7 @@ function Viewer({ p, posts, onClose, onGo, canReview, onReview }: { p: P; posts:
 
           {/* Aprovação do cliente */}
           {canReview && (
-            <div className={`rounded-xl border border-line p-3.5 ${full ? "mt-3 bg-black/60 backdrop-blur-md" : "mt-5 bg-paper/60"}`}>
+            <div className={`rounded-xl border border-line p-3.5 ${full ? "mt-3 bg-paper/60" : "mt-5 bg-paper/60"}`}>
               {p.approval === "aprovado" ? (
                 <div className="flex items-center justify-between gap-2">
                   <span className="text-sm font-bold text-ok">✓ Você aprovou este post</span>
