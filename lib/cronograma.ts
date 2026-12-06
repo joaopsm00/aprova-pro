@@ -19,7 +19,8 @@ const monthOf = (l: string) => {
   return m && MONTHS.includes(m[1]) ? m[1] : null;
 };
 // "Post de Natal", "Post sobre o Dia das Mães": estático com o tema no próprio título
-const POSTHEAD = /^post\s+(?:de|do|da|dos|das|para|sobre)\s+[^.!?:]{2,50}$/i;
+// Cada palavra do tema começa com maiúscula (ou é conectivo): "Post de Natal" sim, "Post de hoje é especial" não.
+const POSTHEAD = /^(?:post|Post|POST)\s+(?:de|do|da|dos|das|para|sobre|DE|DO|DA|DOS|DAS|PARA|SOBRE)\s+(?:(?:[A-ZÀ-Ý0-9][\wÀ-ÿ'-]*|de|do|da|dos|das|e|o|a)\s*){1,5}$/;
 
 // Aceita maiúsculas ou não, com ou sem acento, "POST ESTÁTICO", "CARD" e número opcional ("CARROSSEL 2 - tema").
 const HEAD = /^(?:POST\s+)?(REELS?|CARROSS[EÉ]L|EST[AÁ]TICO|CARD)\b\s*(?:N[º°o.]?\s*)?(\d{1,3})?\s*(?:[-–—:]\s*(.*))?$/i;
@@ -62,7 +63,9 @@ export function parseCronograma(raw: string): Parsed[] {
         if (skipping) { if (/[.!?]$/.test(l)) skipping = false; continue; }
         body.push(l);
       }
-      const first = paragraphs(body).split("\n\n")[0] || "";
+      // o tema é o 1º parágrafo, sem grudar o início de uma lista ("1. Dica")
+      const cut = body.findIndex((l, i) => i > 0 && /^\d{1,2}[.)]\s/.test(l));
+      const first = paragraphs(cut > 0 ? body.slice(0, cut) : body).split("\n\n")[0] || "";
       title = first.replace(/[.:]+$/, "");
       if (title.length > 90) title = title.slice(0, 87).replace(/\s+\S*$/, "") + "…";
     }
@@ -103,4 +106,25 @@ export function parseCronograma(raw: string): Parsed[] {
   }
   close();
   return out;
+}
+
+/* ---------- Conferência da importação ---------- */
+export type ImportItem = { kind: Kind; number: number | null; explicit?: boolean; title: string; caption: string | null; week: number | null; month?: string | null };
+export type ImportRow<P> = ImportItem & { n: number; match: P | null; on: boolean };
+
+/**
+ * Numera os posts marcados na ordem do documento, por tipo (1º carrossel marcado = CARROSSEL 1),
+ * respeitando números escritos no próprio cronograma ("CARROSSEL 3"). Desmarcar renumera o resto.
+ */
+export function numberRows<P extends { kind: Kind; number: number }, R extends ImportRow<P>>(rows: R[], posts: P[]): R[] {
+  const used: Record<Kind, Set<number>> = { reels: new Set(), carrossel: new Set(), estatico: new Set() };
+  const fixed = (r: R) => r.on && r.number != null && r.explicit !== false;
+  rows.forEach((r) => fixed(r) && used[r.kind].add(r.number!));
+  const next: Record<Kind, number> = { reels: 0, carrossel: 0, estatico: 0 };
+  return rows.map((r) => {
+    let n = r.n;
+    if (fixed(r)) n = r.number!;
+    else if (r.on) { do next[r.kind]++; while (used[r.kind].has(next[r.kind])); n = next[r.kind]; }
+    return { ...r, n, match: r.on ? posts.find((p) => p.kind === r.kind && p.number === n) || null : null };
+  });
 }

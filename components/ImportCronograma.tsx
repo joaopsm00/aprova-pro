@@ -3,31 +3,10 @@ import { useState } from "react";
 import { supabase, type Kind, type Post } from "@/lib/supabase";
 import { KIND_LABEL } from "@/lib/drive";
 import { toIso, localParts, fmtDate } from "@/lib/dates";
+import { numberRows, type ImportItem, type ImportRow } from "@/lib/cronograma";
 
-type Item = { kind: Kind; number: number | null; explicit?: boolean; title: string; caption: string | null; date: string | null; time: string | null; week: number | null; month?: string | null };
-type Row = Item & { n: number; match: Post | null; on: boolean };
-
-const MON = ["jan", "fev", "mar", "abr", "mai", "jun", "jul", "ago", "set", "out", "nov", "dez"];
-const fold = (s: string) => s.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
-/** Mês da entrega pelo título ("DEZ 2026", "Janeiro 2027"). */
-const monthOfTitle = (t: string) => MON.find((m) => new RegExp(`(^|[^a-z])${m}`).test(fold(t))) || null;
-
-/**
- * Numera os posts marcados na ordem do documento, por tipo (1º carrossel marcado = CARROSSEL 1),
- * respeitando números escritos no próprio cronograma ("CARROSSEL 3"). Desmarcar renumera o resto.
- */
-function numberRows(rows: Row[], posts: Post[]): Row[] {
-  const used: Record<Kind, Set<number>> = { reels: new Set(), carrossel: new Set(), estatico: new Set() };
-  const fixed = (r: Row) => r.on && r.number != null && r.explicit !== false;
-  rows.forEach((r) => fixed(r) && used[r.kind].add(r.number!));
-  const next: Record<Kind, number> = { reels: 0, carrossel: 0, estatico: 0 };
-  return rows.map((r) => {
-    let n = r.n;
-    if (fixed(r)) n = r.number!;
-    else if (r.on) { do next[r.kind]++; while (used[r.kind].has(next[r.kind])); n = next[r.kind]; }
-    return { ...r, n, match: r.on ? posts.find((p) => p.kind === r.kind && p.number === n) || null : null };
-  });
-}
+type Item = ImportItem & { date: string | null; time: string | null };
+type Row = ImportRow<Post> & Item;
 type Mode = "doc" | "texto" | "pdf";
 
 const toBase64 = (f: File) => new Promise<string>((ok, bad) => {
@@ -68,15 +47,7 @@ export default function ImportCronograma({ deliveryId, clientId, title, posts, b
       if (!r.ok) throw new Error(j.error || "Erro ao ler o cronograma.");
       const items = (j.posts as Item[]) || [];
       if (!items.length) throw new Error("Não encontrei posts nesse cronograma.");
-      // vários meses no documento (sobra do mês anterior): marca só o mês da entrega, ou o que tem mais posts
-      const months = Array.from(new Set(items.map((i) => i.month).filter(Boolean))) as string[];
-      let keep: string | null = null;
-      if (months.length > 1) {
-        const mine = monthOfTitle(title);
-        keep = months.find((m) => mine && m.startsWith(mine)) ||
-          months.sort((a, b) => items.filter((i) => i.month === b).length - items.filter((i) => i.month === a).length)[0];
-      }
-      const out = numberRows(items.map((i) => ({ ...i, n: i.number || 0, match: null, on: !keep || i.month === keep })), posts);
+      const out = numberRows(items.map((i) => ({ ...i, n: i.number || 0, match: null, on: true })), posts);
       setRows(out);
     } catch (e) {
       setErr(e instanceof Error ? e.message : "Erro ao ler o cronograma.");
@@ -142,6 +113,9 @@ export default function ImportCronograma({ deliveryId, clientId, title, posts, b
           {rows && (
             <div className="mt-5">
               <p className="text-sm font-semibold">Encontrei {rows.length} posts. Confira antes de aplicar:</p>
+              {new Set(rows.map((r) => r.month).filter(Boolean)).size > 1 && (
+                <p className="mt-1 rounded-lg bg-warn/10 p-2 text-xs text-warn">O cronograma tem posts de mais de um mês. Desmarque os que não são desta entrega: a numeração (REELS 1, CARROSSEL 1…) se ajusta sozinha e precisa bater com os números dos arquivos no Drive.</p>
+              )}
               <ul className="mt-2 divide-y divide-line rounded-lg border border-line">
                 {rows.map((r, i) => {
                   const cur = r.match;

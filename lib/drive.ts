@@ -43,14 +43,19 @@ export const numOf = (name: string) => {
   return null;
 };
 const fold = (s: string) => s.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().trim();
-/** Pasta que agrupa um tipo inteiro (CARROSSEIS, ESTÁTICOS…), e não um post. Só sem número no nome. */
-export function typeFolder(e: Entry): "carrossel" | "estatico" | "reels" | null {
-  if (!e.folder || /\d/.test(e.name)) return null;
-  const n = fold(e.name).replace(/[^a-z ]/g, " ").replace(/\s+/g, " ").trim();
-  if (/^carross(el|eis|eles)$/.test(n)) return "carrossel";
-  if (/^(estaticos?|posts? estaticos?|cards?|artes?)$/.test(n)) return "estatico";
-  if (/^(reels?|videos?)$/.test(n)) return "reels";
-  return null;
+/**
+ * Pasta dentro de Conteúdos: um carrossel, ou uma pasta que agrupa um tipo inteiro.
+ * Decide pelo conteúdo (só subpastas = grupo de carrosséis) e pelo nome (ESTÁTICOS, CARDS, ARTES = estáticos),
+ * então "CARROSSEIS", "Carrosséis dezembro" ou "Semana 1" com subpastas funcionam igual.
+ */
+export function folderRole(e: Entry, inner: Entry[] | undefined): "carrossel" | "grupo-carrossel" | "grupo-estatico" | "reels" {
+  const n = fold(e.name).replace(/[^a-z0-9 ]/g, " ").replace(/\s+/g, " ").trim();
+  const items = inner || [];
+  const imgs = items.filter(isImage).length, dirs = items.filter((x) => x.folder).length;
+  if (/^(posts? )?(estaticos?|cards?|artes?)\b/.test(n) && imgs) return "grupo-estatico";
+  if (/^(reels?|videos?)\b/.test(n) && !imgs && !dirs) return "reels";
+  if (dirs && (!imgs || /^carross(eis|eles)\b/.test(n))) return "grupo-carrossel";
+  return "carrossel";
 }
 export const natural = (a: { name: string }, b: { name: string }) =>
   a.name.localeCompare(b.name, "pt-BR", { numeric: true, sensitivity: "base" });
@@ -106,20 +111,19 @@ export function plan(
   type Cand = { kind: "estatico" | "carrossel"; e: Entry };
   const cands: Cand[] = [];
   for (const e of conteudos) {
-    const t = typeFolder(e);
-    if (t === "carrossel") {
-      const inner = sub[e.id] || [];
+    if (!e.folder) { if (isImage(e)) cands.push({ kind: "estatico", e }); continue; }
+    const inner = sub[e.id] || [];
+    const role = folderRole(e, inner);
+    if (role === "grupo-carrossel") {
       inner.filter((x) => x.folder).forEach((x) => cands.push({ kind: "carrossel", e: x }));
-      const loose = inner.filter(isImage);
-      if (loose.length) notes.push(`"${e.name}" tem ${loose.length} imagem(ns) solta(s): cada carrossel precisa da própria subpasta. Ignorei essas imagens.`);
-    } else if (t === "estatico") {
-      const inner = sub[e.id] || [];
+      const loose = inner.filter(isImage).length;
+      if (loose) notes.push(`"${e.name}" tem ${loose} imagem(ns) solta(s): cada carrossel precisa da própria subpasta. Ignorei essas imagens.`);
+    } else if (role === "grupo-estatico") {
       inner.filter(isImage).forEach((x) => cands.push({ kind: "estatico", e: x }));
       if (inner.some((x) => x.folder)) notes.push(`"${e.name}" tem subpastas: estáticos são imagens soltas, então ignorei as subpastas.`);
-    } else if (t === "reels") {
+    } else if (role === "reels") {
       notes.push(`"${e.name}" está em Conteúdos: reels vão nas pastas de Vídeos e Capas. Ignorei.`);
-    } else if (e.folder) cands.push({ kind: "carrossel", e });
-    else if (isImage(e)) cands.push({ kind: "estatico", e });
+    } else cands.push({ kind: "carrossel", e });
   }
 
   for (const kind of ["carrossel", "estatico"] as const) {
@@ -161,7 +165,7 @@ export async function readSubfolders(conteudos: Entry[], list: (id: string) => P
   const open = async (e: Entry) => { progress?.(`Lendo "${e.name}"…`); sub[e.id] = await list(e.id); };
   const top = conteudos.filter((e) => e.folder);
   await Promise.all(top.map(open));
-  const inner = top.filter((e) => typeFolder(e) === "carrossel").flatMap((e) => (sub[e.id] || []).filter((x) => x.folder));
+  const inner = top.filter((e) => folderRole(e, sub[e.id]) === "grupo-carrossel").flatMap((e) => (sub[e.id] || []).filter((x) => x.folder));
   await Promise.all(inner.map(open));
   return sub;
 }

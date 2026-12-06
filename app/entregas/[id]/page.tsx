@@ -147,7 +147,7 @@ function Editor() {
       if (error) throw new Error("Erro ao salvar no banco.");
       const { data: ps } = await supabase.from("posts").select("*").eq("delivery_id", id);
       const all = (ps as Post[]) || [];
-      const missing = all.filter((p) => !planned.some((q) => q.kind === p.kind && q.number === p.number) && (p.video_id || p.media.length));
+      const missing = all.filter((p) => !planned.some((q) => q.kind === p.kind && q.number === p.number) && !p.pins?.length && (p.video_id || p.media.length));
       missing.forEach((p) => notes.push(`${KIND_LABEL[p.kind]} ${p.number} sumiu das pastas: o post ficou, com os arquivos antigos.`));
       setPosts(all.sort(sortPosts));
       const n = (k: Kind) => planned.filter((p) => p.kind === k).length;
