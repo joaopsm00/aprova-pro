@@ -289,7 +289,10 @@ function Viewer({ p, posts, onClose, onGo, canReview, onReview }: { p: P; posts:
   }, []);
   const full = p.kind === "reels" && !!p.video_id && isMobile;
   const [capOpen, setCapOpen] = useState(false);
-  useEffect(() => { setCapOpen(false); }, [p.id]);
+  const [hint, setHint] = useState(true);
+  const scroller = useRef<HTMLDivElement>(null);
+  const panel = useRef<HTMLDivElement>(null);
+  useEffect(() => { setCapOpen(false); setHint(true); scroller.current?.scrollTo({ top: 0 }); }, [p.id]);
   const idx = posts.findIndex((x) => x.id === p.id);
   useEffect(() => {
     setI(0); ref.current?.scrollTo({ left: 0 });
@@ -307,8 +310,8 @@ function Viewer({ p, posts, onClose, onGo, canReview, onReview }: { p: P; posts:
 
   return (
     <div className={`fixed inset-0 z-50 flex items-center justify-center bg-black/85 backdrop-blur-sm ${full ? "p-0" : "p-3"}`} onClick={onClose} role="dialog" aria-modal="true">
-      <div className={full ? "flex h-dvh w-full flex-col overflow-hidden bg-black" : "card grid max-h-full w-full max-w-4xl overflow-y-auto md:overflow-hidden md:grid-cols-[minmax(0,1fr)_340px]"} onClick={(e) => e.stopPropagation()}>
-        <div className={full ? "relative min-h-0 flex-1" : "relative grid place-items-center bg-black"}>
+      <div ref={scroller} onScroll={(e) => setHint(e.currentTarget.scrollTop < 40)} className={full ? "h-dvh w-full overflow-y-auto bg-black" : "card grid max-h-full w-full max-w-4xl overflow-y-auto md:overflow-hidden md:grid-cols-[minmax(0,1fr)_340px]"} onClick={(e) => e.stopPropagation()}>
+        <div className={full ? "relative h-[calc(100dvh-3.5rem)]" : "relative grid place-items-center bg-black"}>
           {p.kind === "reels" && p.video_id ? (
             <ReelPlayer key={p.video_id} id={p.video_id} title={p.title || "Reels"} mobile={full} className={full ? "size-full" : "aspect-[9/16] h-[min(78vh,720px)] max-w-full"} />
           ) : p.kind === "carrossel" && slides.length ? (
@@ -330,8 +333,16 @@ function Viewer({ p, posts, onClose, onGo, canReview, onReview }: { p: P; posts:
             <p className="p-16 text-center text-mute">{p.kind === "reels" ? "Vídeo ainda em produção." : "Arte ainda em produção."}</p>
           )}
         </div>
-        <div className={full
-          ? "flex max-h-[45dvh] shrink-0 flex-col overflow-y-auto border-t border-line bg-[#0f0d0c] px-4 pb-[max(1rem,env(safe-area-inset-bottom))] pt-3"
+        {full && (
+          <button
+            onClick={() => panel.current?.scrollIntoView({ behavior: "smooth" })}
+            className="flex h-14 w-full items-center justify-center gap-2 border-t border-line bg-[#0f0d0c] text-sm font-bold text-ink"
+          >
+            <span className={`text-lg ${hint ? "animate-bounce" : ""}`}>↓</span> Aprovar ou pedir ajuste
+          </button>
+        )}
+        <div ref={panel} className={full
+          ? "flex min-h-[calc(100dvh-3.5rem)] flex-col bg-[#0f0d0c] px-4 pb-[max(1rem,env(safe-area-inset-bottom))] pt-3"
           : "flex flex-col p-5 md:max-h-[78vh] md:overflow-y-auto"}>
           <div className="flex items-start justify-between gap-3">
             <div>
