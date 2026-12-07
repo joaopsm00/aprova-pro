@@ -7,7 +7,7 @@ import { supabase, type Kind, type Media } from "@/lib/supabase";
 import { KIND_LABEL, coverOf, folderUrl, thumb, viewUrl } from "@/lib/drive";
 import { WEEKDAYS, addDays, dayKey, ddmm, fmtTime, mondayOf, weekdayOf } from "@/lib/dates";
 
-type P = { id: string; kind: Kind; number: number; title: string | null; caption: string | null; scheduled_at: string | null; video_id: string | null; cover_id: string | null; media: Media[]; folder_id: string | null; approval: "pendente" | "aprovado" | "ajuste"; approval_note: string | null; plan_approval: "pendente" | "aprovado" | "ajuste"; plan_note: string | null; script?: string | null };
+type P = { id: string; kind: Kind; number: number; title: string | null; caption: string | null; scheduled_at: string | null; video_id: string | null; cover_id: string | null; media: Media[]; folder_id: string | null; approval: "pendente" | "aprovado" | "ajuste"; approval_note: string | null; plan_approval: "pendente" | "aprovado" | "ajuste"; plan_note: string | null; script?: string | null; slides?: string[] | null };
 type Data = {
   delivery: { title: string; status: string; reminders: string; approved_at: string | null; approved_by: string | null; plan_status: string; plan_approved_at: string | null; plan_approved_by: string | null };
   client: { name: string; handle: string | null; color: string; avatar_url: string | null };
@@ -604,7 +604,20 @@ function PlanItem({ p, token, who, readOnly, onDone }: { p: P; token: string; wh
           <p className="mt-1 line-clamp-4 whitespace-pre-line text-sm leading-relaxed text-ink/80">{p.caption}</p>
         </div>
       ) : null}
-      {!p.script && !p.caption && <p className="mt-3 text-sm text-mute">Sem roteiro ou legenda escritos ainda.</p>}
+      {!!p.slides?.length && (
+        <div className="mt-3">
+          <p className="text-xs font-semibold text-mute">Lâminas</p>
+          <ol className="mt-1 grid gap-2">
+            {p.slides.map((t, j) => (
+              <li key={j} className="flex gap-3 rounded-lg bg-paper p-3">
+                <span className="num w-5 shrink-0 text-sm font-bold text-mute">{j + 1}</span>
+                <p className="min-w-0 whitespace-pre-line break-words text-[15px] leading-relaxed text-ink/90">{t || <span className="text-mute">(sem texto)</span>}</p>
+              </li>
+            ))}
+          </ol>
+        </div>
+      )}
+      {!p.script && !p.caption && !p.slides?.length && <p className="mt-3 text-sm text-mute">Sem roteiro ou legenda escritos ainda.</p>}
       {p.plan_approval === "ajuste" && p.plan_note && <p className="mt-3 rounded-lg bg-warn/10 p-3 text-sm"><b>Seu pedido:</b> {p.plan_note}</p>}
 
       {!readOnly && (

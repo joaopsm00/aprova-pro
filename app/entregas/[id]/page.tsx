@@ -6,6 +6,7 @@ import Shell, { eventText } from "@/components/Shell";
 import DeleteButton from "@/components/Confirm";
 import ImportCronograma from "@/components/ImportCronograma";
 import PlanBar from "@/components/PlanBar";
+import MontarRoteiro from "@/components/MontarRoteiro";
 import MonthHeader from "@/components/MonthHeader";
 import { supabase, type Client, type Delivery, type Folders, type Kind, type Post } from "@/lib/supabase";
 import { KIND_LABEL, GROUP_FIELDS, coverOf, folderId, folderUrl, groupsOf, isImageEntry, keepPins, linkTarget, natural, plan, ratioIssue, readSubfolders, thumb, viewUrl, type Entry, type Group } from "@/lib/drive";
@@ -351,6 +352,8 @@ function Editor() {
         {posts.length > 0 && <p className="mt-3 text-xs text-mute">Atualizar não apaga datas, títulos nem legendas: só troca os arquivos.</p>}
       </section>}
 
+      {stage === "plano" && d.plan_status !== "dispensado" && d.plan_status !== "aprovado" && <MontarRoteiro deliveryId={id} clientId={c.id} posts={posts}
+        onDone={async () => { const { data: ps } = await supabase.from("posts").select("*").eq("delivery_id", id); setPosts(((ps as Post[]) || []).sort(sortPosts)); }} />}
       {stage === "plano" && <ImportCronograma deliveryId={id} clientId={c.id} title={d.title} posts={posts} beforeApply={flush}
         onDone={async () => { const { data: ps } = await supabase.from("posts").select("*").eq("delivery_id", id); setPosts(((ps as Post[]) || []).sort(sortPosts)); }} />}
 
@@ -373,7 +376,7 @@ function Editor() {
         {posts.length > 0 && <MiniCal posts={posts} />}
         <div className="mt-4 grid gap-3">
           {posts.map((p) => (
-            <PostRow key={p.id} p={p} handle={c.handle} publishing={publishingId === p.id} phase={publishingId === p.id ? publishPhase : null}
+            <PostRow key={p.id} p={p} roteiro={stage === "plano"} handle={c.handle} publishing={publishingId === p.id} phase={publishingId === p.id ? publishPhase : null}
               onPatch={patchPost} onDelete={delPost} onSwap={() => setSwapping(p)} onUnpin={() => unpin(p)} onPublish={() => publishNow(p)} />
           ))}
         </div>
@@ -420,7 +423,7 @@ function useRatioIssues(p: Post) {
   return issues;
 }
 
-function PostRow({ p, handle, publishing, phase, onPatch, onDelete, onSwap, onUnpin, onPublish }: { p: Post; handle: string | null; publishing: boolean; phase: "saving" | "sending" | null; onPatch: (id: string, patch: Partial<Post>) => void; onDelete: (id: string) => void; onSwap: () => void; onUnpin: () => void; onPublish: () => void }) {
+function PostRow({ p, roteiro, handle, publishing, phase, onPatch, onDelete, onSwap, onUnpin, onPublish }: { p: Post; roteiro?: boolean; handle: string | null; publishing: boolean; phase: "saving" | "sending" | null; onPatch: (id: string, patch: Partial<Post>) => void; onDelete: (id: string) => void; onSwap: () => void; onUnpin: () => void; onPublish: () => void }) {
   const { date, time } = localParts(p.scheduled_at);
   const [open, setOpen] = useState(false);
   const [openScript, setOpenScript] = useState(false);
@@ -442,6 +445,8 @@ function PostRow({ p, handle, publishing, phase, onPatch, onDelete, onSwap, onUn
           <span className="text-sm font-extrabold">{KIND_LABEL[p.kind]} {p.number}</span>
           {warn && <span className="chip bg-warn/10 text-warn">{warn}</span>}
           {!!ratio.length && <span className="chip bg-bad/10 text-bad">proporção fora do padrão do IG</span>}
+          {roteiro && p.plan_approval === "aprovado" && <span className="chip bg-ok/10 text-ok">✓ Roteiro aprovado</span>}
+          {roteiro && p.plan_approval === "ajuste" && <span className="chip bg-warn/10 text-warn">Ajuste no roteiro</span>}
           {p.approval === "aprovado" && <span className="chip bg-ok/10 text-ok">✓ Aprovado pelo cliente</span>}
           {p.approval === "ajuste" && <span className="chip bg-bad/10 text-bad">Ajuste pedido</span>}
           {p.ig_media_id && <span className="chip bg-ok/10 text-ok">Publicado no IG ✓</span>}
@@ -463,7 +468,7 @@ function PostRow({ p, handle, publishing, phase, onPatch, onDelete, onSwap, onUn
           <input aria-label="Horário" type="time" className="field" value={time} disabled={!date} onChange={(e) => onPatch(p.id, { scheduled_at: toIso(date, e.target.value) })} />
         </div>
         <div className="mt-2 flex flex-wrap items-center gap-4 text-xs font-semibold">
-          <button className={p.script?.trim() || openScript ? "text-mute hover:text-ink" : "text-accent hover:underline"} onClick={() => setOpenScript(!openScript)}>{openScript ? "Fechar roteiro" : p.script?.trim() ? "Roteiro ✓" : "+ Roteiro"}</button>
+          <button className={hasScript(p) || openScript ? "text-mute hover:text-ink" : "text-accent hover:underline"} onClick={() => setOpenScript(!openScript)}>{openScript ? "Fechar roteiro" : hasScript(p) ? "Roteiro ✓" : "+ Roteiro"}</button>
           <button className={p.caption?.trim() || open ? "text-mute hover:text-ink" : "text-accent hover:underline"} onClick={() => setOpen(!open)}>{open ? "Fechar legenda" : p.caption?.trim() ? "Legenda do Instagram ✓" : "+ Legenda do Instagram"}</button>
           <button className="text-mute hover:text-ink" onClick={onSwap}>{p.kind === "reels" ? "Trocar vídeo ou capa" : "Trocar arte"} · colar link</button>
           {!!p.pins?.length && <button className="text-accent hover:underline" onClick={onUnpin} title="Na próxima leitura do Drive, volta a seguir o número do arquivo">Trocado à mão · desfazer</button>}
@@ -500,11 +505,34 @@ function PostRow({ p, handle, publishing, phase, onPatch, onDelete, onSwap, onUn
             <button className="ml-2 text-xs font-semibold underline" onClick={() => onPatch(p.id, { approval: "pendente", approval_note: null })}>Marcar como corrigido</button>
           </div>
         )}
-        {openScript && <textarea aria-label="Roteiro" placeholder="Cenas, texto falado, referências. O cliente vê e aprova junto com o cronograma." className="field mt-2 min-h-32" value={p.script || ""} onChange={(e) => onPatch(p.id, { script: e.target.value })} />}
-        {!openScript && p.script?.trim() && <p className="mt-1 line-clamp-1 text-xs text-mute" title={p.script}>Roteiro: {p.script}</p>}
+        {openScript && p.plan_approval === "aprovado" && <p className="mt-2 rounded-lg bg-warn/10 p-2 text-xs text-warn">O cliente já aprovou este roteiro. Se mudar o texto, o tema ou a legenda, ele volta para o cliente aprovar de novo.</p>}
+        {openScript && (p.kind !== "carrossel" || (!!p.script && !p.slides?.length)) && <textarea aria-label={p.kind === "reels" ? "Roteiro" : "Texto da arte"} placeholder={p.kind === "reels" ? "Cenas, texto falado, referências. O cliente vê e aprova antes da gravação." : "Texto que vai na arte. O cliente vê e aprova antes do design."} className="field mt-2 min-h-32" value={p.script || ""} onChange={(e) => onPatch(p.id, { script: e.target.value })} />}
+        {openScript && p.kind === "carrossel" && <SlidesEditor slides={p.slides || []} onChange={(slides) => onPatch(p.id, { slides })} />}
+        {!openScript && p.kind !== "carrossel" && p.script?.trim() && <p className="mt-1 line-clamp-1 text-xs text-mute" title={p.script}>{p.kind === "reels" ? "Roteiro" : "Texto da arte"}: {p.script}</p>}
+        {!openScript && p.kind === "carrossel" && !!p.slides?.length && <p className="mt-1 line-clamp-1 text-xs text-mute">{p.slides.length} lâminas: {p.slides.filter(Boolean).join(" · ")}</p>}
         {open && <textarea aria-label="Legenda do Instagram" placeholder="Legenda que vai no post do Instagram" className="field mt-2 min-h-24" value={p.caption || ""} onChange={(e) => onPatch(p.id, { caption: e.target.value })} />}
         {!open && p.caption?.trim() && <p className="mt-1 line-clamp-1 text-xs text-mute" title={p.caption}>Legenda: {p.caption}</p>}
       </div>
+    </div>
+  );
+}
+
+const hasScript = (p: Post) => !!p.script?.trim() || (p.kind === "carrossel" && !!p.slides?.some((x) => x.trim()));
+
+/** Texto de cada lâmina do carrossel: o cliente aprova no roteiro, o designer usa na arte. */
+function SlidesEditor({ slides, onChange }: { slides: string[]; onChange: (s: string[]) => void }) {
+  const list = slides.length ? slides : [""];
+  return (
+    <div className="mt-2 grid gap-2">
+      {list.map((s, j) => (
+        <div key={j} className="flex items-start gap-2">
+          <span className="num mt-2.5 w-7 shrink-0 text-right text-xs font-bold text-mute">{j + 1}</span>
+          <textarea aria-label={`Lâmina ${j + 1}`} className="field min-h-16" maxLength={2000} placeholder={j === 0 ? "Capa" : `Texto da lâmina ${j + 1}`} value={s}
+            onChange={(e) => onChange(list.map((v, k) => (k === j ? e.target.value : v)))} />
+          {list.length > 1 && <button className="btn mt-1 size-9 shrink-0 px-0" aria-label={`Tirar lâmina ${j + 1}`} onClick={() => onChange(list.filter((_, k) => k !== j))}>×</button>}
+        </div>
+      ))}
+      {list.length < 20 && <button className="justify-self-start text-xs font-semibold text-accent hover:underline" onClick={() => onChange([...list, ""])}>+ Lâmina</button>}
     </div>
   );
 }
