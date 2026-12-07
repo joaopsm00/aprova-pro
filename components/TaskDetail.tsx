@@ -140,6 +140,33 @@ export default function TaskDetail({ task, b, onClose, onChanged }: { task: Task
       })()}
       <div className="grid gap-6 md:grid-cols-[minmax(0,1fr)_240px]">
         <div className="min-w-0">
+          {(() => {
+            const subs = b.tasks.filter((x) => x.parent_id === t.id);
+            const parent = t.parent_id ? b.tasks.find((x) => x.id === t.parent_id) : null;
+            return <>
+              {parent && <Link href={`/demandas?d=${parent.id}`} className="mb-4 block text-sm font-semibold text-mute hover:text-ink">↳ Faz parte de <span className="text-ink">{parent.title}</span></Link>}
+              {subs.length > 0 && (
+                <div className="mb-5">
+                  <h3 className="text-sm font-extrabold">Etapas deste post</h3>
+                  <ul className="mt-2 grid gap-1.5">
+                    {subs.map((x) => {
+                      const col = b.columns.find((c) => c.id === x.column_id);
+                      const who = x.task_assignees.map((a) => memberName(b.members.find((m) => m.user_id === a.user_id))).join(", ");
+                      return (
+                        <li key={x.id}>
+                          <Link href={`/demandas?d=${x.id}`} className="flex items-center gap-2 rounded-lg border border-line px-3 py-2 text-sm hover:border-mute/60">
+                            <span className="size-2 shrink-0 rounded-full" style={{ background: col?.color }} />
+                            <span className={`min-w-0 flex-1 truncate font-semibold ${col?.role === "concluido" ? "text-mute line-through" : ""}`}>{x.title}</span>
+                            <span className="shrink-0 text-xs text-mute">{who || "sem responsável"}</span>
+                          </Link>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                </div>
+              )}
+            </>;
+          })()}
           <label className="label" htmlFor="desc">Descrição</label>
           <textarea id="desc" className="field min-h-28" placeholder="Briefing, referências, links do Drive…" value={t.description || ""}
             onChange={(e) => setT({ ...t, description: e.target.value })}

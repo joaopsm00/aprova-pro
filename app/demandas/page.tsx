@@ -15,6 +15,7 @@ import {
   type Board, type ClientLite, type Column, type DueFilter, type Filters, type Label, type LabelGroup, type Member, type Task,
 } from "@/lib/tasks";
 import Sheet from "@/components/Sheet";
+import NewTaskSheet from "@/components/NewTaskSheet";
 import StageBar, { StageContext } from "@/components/StageBar";
 
 type SavedView = { name: string; f: Filters };
@@ -179,6 +180,7 @@ function Demandas() {
               </button>
             ))}
           </div>
+          <button className="btn-pri hidden h-10 sm:inline-flex" onClick={() => setCreating(true)}>+ Nova demanda</button>
           <button className="btn size-10 px-0" onClick={() => setSettings(true)} aria-label="Personalizar colunas e marcadores" title="Personalizar">
             <svg viewBox="0 0 24 24" className="size-4" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M20 18h0" /><circle cx="16" cy="6" r="2" /><circle cx="10" cy="12" r="2" /><circle cx="18" cy="18" r="2" /></svg>
           </button>
@@ -283,9 +285,10 @@ function Demandas() {
         <button onClick={() => setCreating(true)} aria-label="Nova demanda"
           className={`fixed right-5 z-30 ${scopeClient ? "bottom-[calc(5.5rem+env(safe-area-inset-bottom))]" : "bottom-[max(1.25rem,env(safe-area-inset-bottom))]"} grid size-14 place-items-center rounded-full bg-accent text-3xl font-light text-[#120c06] shadow-xl shadow-black/50 active:scale-95 sm:hidden`}>+</button>
       )}
-      {creating && active && (
-        <NewTask b={b} col={active.id} onClose={() => setCreating(false)}
-          onCreate={async (title, col) => { setCreating(false); setMcol(col); const id = await quickAdd(col, title); if (id) open(id); }} />
+      {creating && (
+        <NewTaskSheet b={b} clientId={scopeClient || (fx.clients.length === 1 && fx.clients[0] !== "none" ? fx.clients[0] : null)} deliveryId={scopeMonth}
+          onClose={() => setCreating(false)}
+          onCreated={async (id) => { setCreating(false); await load(); const col = b.columns.find((c) => !c.role); if (col) setMcol(col.id); open(id); }} />
       )}
       {moving && (
         <Sheet title="Mover para" onClose={() => setMoving(null)}>
@@ -364,6 +367,7 @@ function Card({ t, b, onOpen, handle, onMove, dragging, done }: {
         {cover && <span className="h-[72px] w-14 shrink-0 overflow-hidden rounded-md bg-paper"><img src={thumb(cover, 160)} alt="" loading="lazy" className="size-full object-cover" referrerPolicy="no-referrer" /></span>}
         <span className="block min-w-0 flex-1">
         {chip && <span className={`chip mb-1.5 ${chip.cls}`}>{chip.text}</span>}
+        {t.parent_id && (() => { const pt = b.tasks.find((x) => x.id === t.parent_id); return pt ? <span className="mb-1 block truncate text-xs font-semibold text-mute">↳ {pt.title}</span> : null; })()}
         {labels.length > 0 && (
           <span className="mb-2 flex flex-wrap gap-1">
             {labels.map((l) => <span key={l.id} className="rounded px-1.5 py-0.5 text-[11px] font-bold leading-none" style={{ background: l.color + "26", color: l.color }}>{l.name}</span>)}
@@ -497,27 +501,3 @@ export default function Page() {
 
 const BoardIcon = () => <svg viewBox="0 0 24 24" className="size-4" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><rect x="3" y="4" width="5" height="16" rx="1.5" /><rect x="10" y="4" width="5" height="10" rx="1.5" /><rect x="17" y="4" width="4" height="13" rx="1.5" /></svg>;
 const CalIcon = () => <svg viewBox="0 0 24 24" className="size-4" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="2" /><path d="M3 10h18M8 3v4M16 3v4" /></svg>;
-
-function NewTask({ b, col, onClose, onCreate }: { b: Board; col: string; onClose: () => void; onCreate: (title: string, col: string) => void }) {
-  const [title, setTitle] = useState("");
-  const [c, setC] = useState(b.columns.find((x) => x.id === col && !x.role)?.id || b.columns.find((x) => !x.role)?.id || col);
-  return (
-    <Sheet title="Nova demanda" onClose={onClose}>
-      <form className="grid gap-4" onSubmit={(e) => { e.preventDefault(); if (title.trim()) onCreate(title, c); }}>
-        <textarea autoFocus className="field min-h-24 resize-none" placeholder="O que precisa ser feito?" maxLength={200} value={title} onChange={(e) => setTitle(e.target.value)} aria-label="Título" />
-        <fieldset>
-          <legend className="label">Coluna</legend>
-          <div className="flex flex-wrap gap-1.5">
-            {b.columns.filter((x) => !x.role).map((x) => (
-              <button type="button" key={x.id} onClick={() => setC(x.id)} aria-pressed={c === x.id}
-                className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-2 text-sm font-semibold ${c === x.id ? "border-accent bg-accent/15" : "border-line text-mute"}`}>
-                <span className="size-2 rounded-full" style={{ background: x.color }} />{x.name}
-              </button>
-            ))}
-          </div>
-        </fieldset>
-        <button className="btn-pri min-h-12" disabled={!title.trim()}>Criar e abrir</button>
-      </form>
-    </Sheet>
-  );
-}
