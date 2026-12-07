@@ -45,6 +45,7 @@ export type Post = {
   approval: "pendente" | "aprovado" | "ajuste";
   approval_note: string | null;
   script?: string | null;
+  slides?: string[] | null; // texto de cada lâmina do carrossel (roteiro)
   plan_approval?: "pendente" | "aprovado" | "ajuste";
   plan_note?: string | null;
   pins?: string[];
