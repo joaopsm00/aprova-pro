@@ -5,6 +5,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import Shell, { eventText } from "@/components/Shell";
 import DeleteButton from "@/components/Confirm";
 import ImportCronograma from "@/components/ImportCronograma";
+import PlanBar from "@/components/PlanBar";
 import { supabase, type Client, type Delivery, type Folders, type Kind, type Media, type Post } from "@/lib/supabase";
 import { KIND_LABEL, GROUP_FIELDS, coverOf, driveLinks, folderId, folderUrl, groupsOf, isImageEntry, keepPins, linkTarget, natural, partLinks, plan, ratioIssue, readSubfolders, thumb, viewUrl, type Entry, type Group } from "@/lib/drive";
 import { WEEKDAYS, weekdayOf, addDays, dayKey, ddmm, fmtDate, localParts, mondayOf, relTime, toIso } from "@/lib/dates";
@@ -322,7 +323,7 @@ function Editor() {
       <p className={`mt-1 text-sm font-semibold ${saving === "error" ? "text-bad" : dirty ? "text-warn" : "text-ok"}`} aria-live="polite">
         {saving === "error" ? "Não consegui salvar. Confira a internet e clique em Salvar de novo." : saving === "saving" ? "Salvando…" : dirty ? "Alterações não salvas" : saving === "saved" ? "Tudo salvo ✓" : "Tudo salvo"}
       </p>
-      {d.status !== "rascunho" && <p className="mt-2 break-all text-sm text-mute">Link do cliente: <a className="font-semibold text-ink underline" href={link} target="_blank" rel="noopener">{link}</a></p>}
+      {(d.status !== "rascunho" || d.plan_status === "enviado" || d.plan_status === "aprovado") && <p className="mt-2 break-all text-sm text-mute">Link do cliente: <a className="font-semibold text-ink underline" href={link} target="_blank" rel="noopener">{link}</a></p>}
 
       {events.length > 0 && (
         <details className="card mt-4 p-4">
@@ -337,6 +338,9 @@ function Editor() {
           </ul>
         </details>
       )}
+
+      <PlanBar d={d} posts={posts} link={link} onDelivery={saveDelivery}
+        onPosts={async () => { const { data } = await supabase.from("posts").select("*").eq("delivery_id", id); setPosts(((data as Post[]) || []).sort(sortPosts)); }} />
 
       {/* 1. Pastas */}
       <section className="card mt-6 p-5">

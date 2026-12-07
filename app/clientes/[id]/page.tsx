@@ -381,7 +381,7 @@ function EditClient({ c, onClose, onSaved, onDeleted }: { c: Client; onClose: ()
   const [confirm, setConfirm] = useState(false);
   const save = async (e: React.FormEvent) => {
     e.preventDefault();
-    const { data } = await supabase.from("clients").update({ name: f.name, handle: f.handle?.replace(/^@/, "") || null, color: f.color, archived: f.archived }).eq("id", c.id).select("*").single();
+    const { data } = await supabase.from("clients").update({ name: f.name, handle: f.handle?.replace(/^@/, "") || null, color: f.color, archived: f.archived, plan_approval: f.plan_approval !== false }).eq("id", c.id).select("*").single();
     if (data) onSaved(data as Client);
     onClose();
   };
@@ -396,7 +396,9 @@ function EditClient({ c, onClose, onSaved, onDeleted }: { c: Client; onClose: ()
           <div><label className="label" htmlFor="eh">@ do Instagram</label><input id="eh" className="field" value={f.handle || ""} onChange={(e) => setF({ ...f, handle: e.target.value })} /></div>
           <div><label className="label" htmlFor="ec">Cor</label><input id="ec" type="color" className="h-[42px] w-14 rounded-lg border border-line bg-card p-1" value={f.color} onChange={(e) => setF({ ...f, color: e.target.value })} /></div>
         </div>
-        <label className="mt-4 flex items-center gap-2 text-sm"><input type="checkbox" checked={f.archived} onChange={(e) => setF({ ...f, archived: e.target.checked })} /> Arquivar (some do painel)</label>
+        <label className="mt-4 flex items-start gap-2 text-sm"><input type="checkbox" className="mt-0.5" checked={f.plan_approval !== false} onChange={(e) => setF({ ...f, plan_approval: e.target.checked })} />
+          <span>Cliente aprova o cronograma antes da produção<span className="block text-xs text-mute">Vale para as próximas entregas.</span></span></label>
+        <label className="mt-3 flex items-center gap-2 text-sm"><input type="checkbox" checked={f.archived} onChange={(e) => setF({ ...f, archived: e.target.checked })} /> Arquivar (some do painel)</label>
         <div className="mt-6 flex flex-wrap items-center justify-end gap-2">
           {!confirm
             ? <button type="button" className="mr-auto text-sm font-semibold text-bad" onClick={() => setConfirm(true)}>Excluir cliente</button>
