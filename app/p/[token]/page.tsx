@@ -7,7 +7,7 @@ import { supabase, type Kind, type Media } from "@/lib/supabase";
 import { KIND_LABEL, coverOf, folderUrl, thumb, viewUrl } from "@/lib/drive";
 import { WEEKDAYS, addDays, dayKey, ddmm, fmtTime, mondayOf, weekdayOf } from "@/lib/dates";
 
-type P = { id: string; kind: Kind; number: number; title: string | null; caption: string | null; scheduled_at: string | null; video_id: string | null; cover_id: string | null; media: Media[]; folder_id: string | null; approval: "pendente" | "aprovado" | "ajuste"; approval_note: string | null; plan_approval: "pendente" | "aprovado" | "ajuste"; plan_note: string | null };
+type P = { id: string; kind: Kind; number: number; title: string | null; caption: string | null; scheduled_at: string | null; video_id: string | null; cover_id: string | null; media: Media[]; folder_id: string | null; approval: "pendente" | "aprovado" | "ajuste"; approval_note: string | null; plan_approval: "pendente" | "aprovado" | "ajuste"; plan_note: string | null; script?: string | null };
 type Data = {
   delivery: { title: string; status: string; reminders: string; approved_at: string | null; approved_by: string | null; plan_status: string; plan_approved_at: string | null; plan_approved_by: string | null };
   client: { name: string; handle: string | null; color: string; avatar_url: string | null };
@@ -95,7 +95,7 @@ export default function Presentation() {
 
           <div className="viewfinder viewfinder-in mt-10 px-6 py-8 sm:mt-14 sm:px-10 sm:py-12" style={{ ["--vf-size" as string]: "28px", ["--vf-width" as string]: "3px" }}>
             {data.delivery.status === "rascunho" && !planMode && <span className="chip mb-4 bg-warn/15 text-warn">Rascunho · só a equipe vê</span>}
-            <p className="text-sm font-semibold text-accent">{planMode ? "Cronograma para aprovação" : "Planejamento de conteúdo"}</p>
+            <p className="text-sm font-semibold text-accent">{planMode ? "Roteiro para aprovação" : "Planejamento de conteúdo"}</p>
             <h1 className="title-wide mt-2 text-[clamp(36px,7vw,76px)]">{data.client.name}</h1>
             <p className="mt-4 flex flex-wrap items-center gap-x-3 text-[clamp(16px,2vw,22px)] text-mute">
               <span>{month}{year && <span className="num"> · {year}</span>}</span>
@@ -521,12 +521,12 @@ function PlanReview({ data, token, who, readOnly, onDone }: { data: Data; token:
     <>
       {done ? (
         <div className="card mb-8 border-ok/40 p-5">
-          <p className="text-lg font-bold text-ok">Cronograma aprovado ✓</p>
+          <p className="text-lg font-bold text-ok">Roteiro aprovado ✓</p>
           <p className="mt-1 text-sm text-mute">{data.agency.name} já começou a produção. Quando o conteúdo estiver pronto, você recebe o link para a aprovação final.</p>
         </div>
       ) : (
         <div className="mb-8">
-          <p className="text-[15px] leading-relaxed text-ink/90">Confira o planejamento do mês antes da produção. Aprove cada conteúdo ou peça ajuste dizendo o que mudar. <span className="text-mute">Ainda não há vídeos nem artes: isso vem depois.</span></p>
+          <p className="text-[15px] leading-relaxed text-ink/90">Confira o roteiro de cada conteúdo antes da gravação e da arte. Aprove ou peça ajuste dizendo o que mudar. <span className="text-mute">Os vídeos e artes prontos vêm depois, para uma nova aprovação.</span></p>
           <p className="num mt-3 text-sm"><b className="text-ok">{ok} aprovados</b> · <b className={adj ? "text-warn" : "text-mute"}>{adj} com ajuste</b> · <span className="text-mute">{pend} para ver</span></p>
         </div>
       )}
@@ -579,7 +579,7 @@ function PlanItem({ p, token, who, readOnly, onDone }: { p: P; token: string; wh
     setAsking(false); setNote("");
     await onDone();
   };
-  const long = (p.caption || "").length > 280;
+  const long = (p.script || "").length > 320;
   const tone = p.plan_approval === "aprovado" ? "border-ok/40" : p.plan_approval === "ajuste" ? "border-warn/50" : "";
   return (
     <article className={`card p-4 sm:p-5 ${tone}`}>
@@ -591,12 +591,20 @@ function PlanItem({ p, token, who, readOnly, onDone }: { p: P; token: string; wh
         {p.plan_approval === "aprovado" && <span className="chip bg-ok/15 text-ok">Aprovado</span>}
         {p.plan_approval === "ajuste" && <span className="chip bg-warn/15 text-warn">Ajuste pedido</span>}
       </div>
-      {p.caption ? (
+      {p.script ? (
         <div className="mt-3">
-          <p className={`whitespace-pre-line text-[15px] leading-relaxed text-ink/90 ${long && !more ? "line-clamp-6" : ""}`}>{p.caption}</p>
+          <p className="text-xs font-semibold text-mute">Roteiro</p>
+          <p className={`mt-1 whitespace-pre-line text-[15px] leading-relaxed text-ink/90 ${long && !more ? "line-clamp-6" : ""}`}>{p.script}</p>
           {long && <button className="mt-1 text-sm font-semibold text-accent" onClick={() => setMore(!more)}>{more ? "Ver menos" : "Ver tudo"}</button>}
         </div>
-      ) : <p className="mt-3 text-sm text-mute">Sem legenda ou roteiro escrito ainda.</p>}
+      ) : null}
+      {p.caption ? (
+        <div className="mt-3">
+          <p className="text-xs font-semibold text-mute">Legenda</p>
+          <p className="mt-1 line-clamp-4 whitespace-pre-line text-sm leading-relaxed text-ink/80">{p.caption}</p>
+        </div>
+      ) : null}
+      {!p.script && !p.caption && <p className="mt-3 text-sm text-mute">Sem roteiro ou legenda escritos ainda.</p>}
       {p.plan_approval === "ajuste" && p.plan_note && <p className="mt-3 rounded-lg bg-warn/10 p-3 text-sm"><b>Seu pedido:</b> {p.plan_note}</p>}
 
       {!readOnly && (

@@ -15,6 +15,7 @@ import {
   type Board, type ClientLite, type Column, type DueFilter, type Filters, type Label, type LabelGroup, type Member, type Task,
 } from "@/lib/tasks";
 import Sheet from "@/components/Sheet";
+import MonthHeader from "@/components/MonthHeader";
 import NewTaskSheet from "@/components/NewTaskSheet";
 
 type SavedView = { name: string; f: Filters };
@@ -43,6 +44,7 @@ function Demandas() {
   // aberto pela barra de etapas: Produção de um cliente (e mês)
   const scopeClient = params.get("cliente");
   const scopeMonth = params.get("mes");
+  const viewParam = params.get("ver");
   const ready = useRef(false);
 
   const load = useCallback(async () => {
@@ -75,6 +77,10 @@ function Demandas() {
     setViews(loadSaved<{ v: SavedView[] }>(`demandas:views:${b.me}`, { v: [] }).v);
     const v = loadSaved<{ v: View }>(`demandas:view:${b.me}`, { v: "quadro" }).v;
     setView(v === "calendario" ? "calendario" : "quadro");
+  }, [b?.me]);
+  // link direto para o calendário (?ver=calendario)
+  useEffect(() => { if (viewParam === "calendario") setView("calendario"); }, [viewParam]);
+  useEffect(() => {
   }, [b?.me]);
   useEffect(() => { if (b?.me && ready.current) store(`demandas:f:${b.me}`, f); }, [f, b?.me]);
   useEffect(() => { if (b?.me && ready.current) store(`demandas:view:${b.me}`, { v: view }); }, [view, b?.me]);
@@ -159,17 +165,17 @@ function Demandas() {
 
   return (
     <>
-      <div className="flex items-end justify-between gap-3">
+      {scopeMonth && <MonthHeader deliveryId={scopeMonth} active="producao" />}
+      <div className={`flex items-end justify-between gap-3 ${scopeMonth ? "mt-4" : ""}`}>
         <div className="min-w-0">
-          <p className="text-xs font-semibold text-accent">{scopeClient ? "Produção · deste cliente" : "Produção · toda a equipe"}</p>
-          <h1 className="title-wide text-[clamp(28px,5vw,52px)]">Produção</h1>
+          {!scopeMonth && <h1 className="title-wide text-[clamp(28px,5vw,52px)]">{scopeClient ? "Demandas do cliente" : "Quadro da equipe"}</h1>}
           <p className="mt-1 text-sm text-mute sm:mt-2 sm:text-[15px]">
             {shown.filter((t) => !doneCols.has(t.column_id)).length} abertas{n > 0 && " no filtro"}
             {lateCount > 0 && <> · <button className="font-semibold text-bad hover:underline" onClick={() => setF({ ...EMPTY_FILTERS, due: "atrasadas" })}>{lateCount} atrasada{lateCount > 1 ? "s" : ""}</button></>}
           </p>
         </div>
         <div className="flex items-center gap-2">
-          <div className="flex rounded-lg border border-line bg-raised p-0.5" role="tablist" aria-label="Visão">
+          {<div className="flex rounded-lg border border-line bg-raised p-0.5" role="tablist" aria-label="Visão">
             {(["quadro", "calendario"] as View[]).map((v) => (
               <button key={v} role="tab" aria-selected={view === v} onClick={() => setView(v)} aria-label={v === "quadro" ? "Quadro" : "Calendário"}
                 className={`rounded-md px-2.5 py-1.5 text-sm font-semibold sm:px-3 ${view === v ? "bg-paper text-ink" : "text-mute hover:text-ink"}`}>
@@ -177,8 +183,7 @@ function Demandas() {
                 <span className="hidden sm:inline">{v === "quadro" ? "Quadro" : "Calendário"}</span>
               </button>
             ))}
-          </div>
-          <button className="btn-pri hidden h-10 sm:inline-flex" onClick={() => setCreating(true)}>+ Nova demanda</button>
+          </div>}
           <button className="btn size-10 px-0" onClick={() => setSettings(true)} aria-label="Personalizar colunas e marcadores" title="Personalizar">
             <svg viewBox="0 0 24 24" className="size-4" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M20 18h0" /><circle cx="16" cy="6" r="2" /><circle cx="10" cy="12" r="2" /><circle cx="18" cy="18" r="2" /></svg>
           </button>
@@ -279,10 +284,6 @@ function Demandas() {
           style={{ left: drag.x, top: drag.y }}>{drag.label}</div>
       )}
 
-      {view === "quadro" && (
-        <button onClick={() => setCreating(true)} aria-label="Nova demanda"
-          className={`fixed right-5 z-30 bottom-[calc(5.5rem+env(safe-area-inset-bottom))] grid size-14 place-items-center rounded-full bg-accent text-3xl font-light text-[#120c06] shadow-xl shadow-black/50 active:scale-95 sm:hidden`}>+</button>
-      )}
       {creating && (
         <NewTaskSheet b={b} clientId={scopeClient || (fx.clients.length === 1 && fx.clients[0] !== "none" ? fx.clients[0] : null)} deliveryId={scopeMonth}
           onClose={() => setCreating(false)}

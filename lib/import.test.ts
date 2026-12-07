@@ -183,3 +183,19 @@ test("proporção: 4:5, 1:1 e 1,91:1 passam; 3:4 e 9:16 não", () => {
   assert.match(ratioIssue(1080, 1920)!, /9:16 é alta demais/);
   assert.match(ratioIssue(2000, 1000)!, /2:1 é larga demais/);
 });
+
+test("cronograma guarda o roteiro (entre o título e a legenda)", () => {
+  const out = parseCronograma([
+    "SEMANA 1",
+    "REELS - Bastidores do atendimento",
+    "Cena 1: recepção chegando.",
+    "Texto falado: aqui o cuidado começa na porta.",
+    "Legenda: Conheça nossa equipe.",
+    "CARROSSEL - Três dicas",
+    "Legenda: Salve para depois.",
+  ].join("\n"));
+  assert.equal(out[0].title, "Bastidores do atendimento");
+  assert.equal(out[0].script, "Cena 1: recepção chegando.\n\nTexto falado: aqui o cuidado começa na porta.");
+  assert.equal(out[0].caption, "Conheça nossa equipe.");
+  assert.equal(out[1].script, null);
+});

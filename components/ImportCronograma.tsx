@@ -66,10 +66,11 @@ export default function ImportCronograma({ deliveryId, clientId, title, posts, b
         const p = r.match, patch: Partial<Post> = {};
         if (r.title && (overwrite || !p.title)) patch.title = r.title;
         if (r.caption && (overwrite || !p.caption)) patch.caption = r.caption;
+        if (r.script && (overwrite || !p.script)) patch.script = r.script;
         if (when && (overwrite || !p.scheduled_at)) patch.scheduled_at = when;
         if (Object.keys(patch).length) { const { error } = await supabase.from("posts").update(patch).eq("id", p.id); if (!error) upd++; }
       } else {
-        const { error } = await supabase.from("posts").insert({ delivery_id: deliveryId, client_id: clientId, kind: r.kind, number: r.n, title: r.title || null, caption: r.caption, scheduled_at: when });
+        const { error } = await supabase.from("posts").insert({ delivery_id: deliveryId, client_id: clientId, kind: r.kind, number: r.n, title: r.title || null, caption: r.caption, script: r.script || null, scheduled_at: when });
         if (!error) created++;
       }
     }
@@ -83,7 +84,7 @@ export default function ImportCronograma({ deliveryId, clientId, title, posts, b
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h2 className="text-lg font-bold">Importar cronograma</h2>
-          <p className="text-sm text-mute">Lê o cronograma da social media (PDF, Google Docs ou texto) e preenche o tema e a legenda de cada post. REELS 1 do cronograma = 1.mp4 do Drive.</p>
+          <p className="text-sm text-mute">Lê o cronograma da social media (PDF, Google Docs ou texto) e preenche o tema, o roteiro e a legenda de cada post. REELS 1 do cronograma = 1.mp4 do Drive.</p>
         </div>
         <button className="btn" onClick={() => setOpen(!open)}>{open ? "Fechar" : "Importar"}</button>
       </div>
@@ -126,7 +127,7 @@ export default function ImportCronograma({ deliveryId, clientId, title, posts, b
                         <p className={r.on ? "" : "opacity-50"}><b>{r.on ? `${KIND_LABEL[r.kind]} ${r.n}` : KIND_LABEL[r.kind]}</b>{r.title ? ` · ${r.title}` : ""}</p>
                         <p className="text-xs text-mute">
                           {r.month ? `${r.month[0].toUpperCase()}${r.month.slice(1)} · ` : ""}{r.week ? `Semana ${r.week} · ` : ""}{r.date ? `${fmtDate(toIso(r.date, r.time || ""), !!r.time)}` : "sem data"}
-                          {r.caption ? " · com legenda" : ""}
+                          {r.script ? " · com roteiro" : ""}{r.caption ? " · com legenda" : ""}
                           {!r.on ? " · fora desta entrega" : ""}{r.on && <>{" · "}{cur ? (cur.title && cur.title !== r.title ? (overwrite ? `substitui “${cur.title}”` : `mantém o tema atual “${cur.title}”`) : "preenche post existente") : "post novo"}</>}
                           {cur?.scheduled_at && r.date && localParts(cur.scheduled_at).date !== r.date ? ` · já tinha ${fmtDate(cur.scheduled_at, true)}` : ""}
                         </p>

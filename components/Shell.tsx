@@ -6,7 +6,7 @@ import { supabase } from "@/lib/supabase";
 import Logo, { Mark } from "@/components/Logo";
 import Responsavel from "@/components/Responsavel";
 import Bell from "@/components/Bell";
-import StageBar, { ScopeSwitcher } from "@/components/StageBar";
+import { BottomNav, DesktopSidebar, Drawer, GlobalNew } from "@/components/Nav";
 
 type State = "loading" | "out" | "noaccess" | "ok";
 type Toast = { id: string; text: string; sub: string; href: string; tone: "view" | "ok" | "adj" };
@@ -29,6 +29,8 @@ export default function Shell({ children }: { children: React.ReactNode }) {
   const [email, setEmail] = useState("");
   const [uid, setUid] = useState("");
   const [toasts, setToasts] = useState<Toast[]>([]);
+  const [menu, setMenu] = useState(false);
+  const [creating, setCreating] = useState(false);
   const router = useRouter();
   const path = usePathname();
   const live = useRef(false);
@@ -89,24 +91,34 @@ export default function Shell({ children }: { children: React.ReactNode }) {
   return (
     <div className="app-dark flex flex-col">
       <header className="sticky top-0 z-30 border-b border-line bg-[#0f0d0c]/90 backdrop-blur-md">
-        <div className="mx-auto flex h-14 max-w-6xl items-center gap-3 px-4">
-          <Link href="/" aria-label="AprovaPost · início" className="shrink-0"><span className="sm:hidden"><Mark className="size-7" /></span><span className="hidden sm:inline"><Logo size="size-7" /></span></Link>
-          <Suspense fallback={<div className="h-10 flex-1" />}><ScopeSwitcher /></Suspense>
+        <div className="flex h-14 items-center gap-3 px-4">
+          <button onClick={() => setMenu(true)} aria-label="Abrir menu" className="-ml-1 grid size-9 place-items-center rounded-lg text-ink/80 hover:bg-paper lg:hidden">
+            <svg viewBox="0 0 24 24" className="size-5" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16" /></svg>
+          </button>
+          <Link href="/" aria-label="AprovaPost · Hoje" className="shrink-0"><Logo size="size-7" /></Link>
+          <button onClick={() => setCreating(true)} className="btn-pri ml-6 hidden h-9 lg:inline-flex">+ Nova demanda</button>
           <div className="ml-auto flex shrink-0 items-center gap-1.5">
             <Bell userId={uid} />
             <Profile email={email} askNotify={askNotify} onOut={out} />
           </div>
         </div>
       </header>
+      <Suspense>
+        <DesktopSidebar />
+        <Drawer open={menu} onClose={() => setMenu(false)} />
+        <BottomNav onMenu={() => setMenu(true)} onNew={() => setCreating(true)} />
+        {creating && <GlobalNew onClose={() => setCreating(false)} />}
+      </Suspense>
+      <div className="flex flex-1 flex-col lg:pl-60">
       <main className="mx-auto w-full max-w-6xl flex-1 px-4 py-6 sm:py-10">{children}</main>
       <div className="mx-auto w-full max-w-6xl px-4 pb-8 pt-4">
         <div className="border-t border-line pt-5"><Responsavel compact /></div>
       </div>
 
-      <Suspense><StageBar /></Suspense>
+      </div>
 
       {/* avisos */}
-      <div className="pointer-events-none fixed bottom-24 right-4 z-[70] grid w-[min(360px,calc(100vw-32px))] gap-2" aria-live="polite">
+      <div className="pointer-events-none fixed bottom-24 right-4 z-[70] lg:bottom-4 grid w-[min(360px,calc(100vw-32px))] gap-2" aria-live="polite">
         {toasts.map((t) => (
           <Link key={t.id} href={t.href} className="pointer-events-auto card flex items-start gap-3 p-3 shadow-2xl shadow-black/60 hover:border-accent">
             <span className={`mt-1 size-2.5 shrink-0 rounded-full ${t.tone === "ok" ? "bg-ok" : t.tone === "adj" ? "bg-warn" : "bg-accent"}`} />

@@ -44,6 +44,7 @@ export type Post = {
   posted: boolean;
   approval: "pendente" | "aprovado" | "ajuste";
   approval_note: string | null;
+  script?: string | null;
   plan_approval?: "pendente" | "aprovado" | "ajuste";
   plan_note?: string | null;
   pins?: string[];

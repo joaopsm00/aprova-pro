@@ -6,7 +6,7 @@ import Shell, { eventText } from "@/components/Shell";
 import DeleteButton from "@/components/Confirm";
 import ImportCronograma from "@/components/ImportCronograma";
 import PlanBar from "@/components/PlanBar";
-import { type Stage } from "@/components/StageBar";
+import MonthHeader from "@/components/MonthHeader";
 import { supabase, type Client, type Delivery, type Folders, type Kind, type Post } from "@/lib/supabase";
 import { KIND_LABEL, GROUP_FIELDS, coverOf, folderId, folderUrl, groupsOf, isImageEntry, keepPins, linkTarget, natural, plan, ratioIssue, readSubfolders, thumb, viewUrl, type Entry, type Group } from "@/lib/drive";
 import { WEEKDAYS, weekdayOf, addDays, dayKey, ddmm, fmtDate, localParts, mondayOf, relTime, toIso } from "@/lib/dates";
@@ -25,8 +25,10 @@ async function listFolder(id: string): Promise<Entry[]> {
 
 function Editor() {
   const { id } = useParams<{ id: string }>();
-  const q = useSearchParams().get("etapa");
-  const stage: Stage = q === "plano" || q === "publicacao" ? q : "aprovacao";
+  const sp = useSearchParams();
+  // aba pedida no endereço (ou nos links antigos com ?etapa=); sem nada, abre onde o mês está
+  const asked = ({ cronograma: "roteiro" } as Record<string, string>)[sp.get("aba") || ""] || sp.get("aba")
+    || ({ plano: "roteiro", aprovacao: "aprovacao", publicacao: "agendamento" } as Record<string, string>)[sp.get("etapa") || ""];
   const router = useRouter();
   const [d, setD] = useState<Delivery | null>(null);
   const [c, setC] = useState<Client | null>(null);
@@ -282,12 +284,15 @@ function Editor() {
   const unscheduled = posts.filter((p) => !p.scheduled_at).length;
 
   if (!d || !c) return <p className="text-mute">Carregando…</p>;
+  const tab: "roteiro" | "aprovacao" | "agendamento" = asked === "roteiro" || asked === "aprovacao" || asked === "agendamento" ? asked
+    : d.plan_status === "rascunho" || d.plan_status === "enviado" ? "roteiro" : d.status === "aprovado" ? "agendamento" : "aprovacao";
+  const stage = tab === "roteiro" ? "plano" : tab === "agendamento" ? "publicacao" : "aprovacao";
   return (
     <>
-      <p className="text-xs font-semibold text-accent">{{ plano: "Plano · cronograma do mês", aprovacao: "Aprovação · conteúdo pronto", publicacao: "Publicação · agenda do Instagram" }[stage as "plano"]}</p>
-      <div className="mt-1 flex flex-wrap items-center gap-3">
-        <input aria-label="Título da entrega" className="title-wide min-w-0 basis-full bg-transparent text-[clamp(30px,4.4vw,44px)] sm:basis-auto sm:flex-1 outline-none focus:underline focus:decoration-accent" value={d.title}
-          onChange={(e) => setD({ ...d, title: e.target.value })} onBlur={(e) => saveDelivery({ title: e.target.value })} />
+      <MonthHeader deliveryId={d.id} active={tab}
+        title={<input aria-label="Nome do mês" className="title-wide w-full min-w-0 bg-transparent text-[clamp(28px,4.4vw,40px)] outline-none focus:underline focus:decoration-accent" value={d.title}
+          onChange={(e) => setD({ ...d, title: e.target.value })} onBlur={(e) => saveDelivery({ title: e.target.value })} />} />
+      <div className="mt-4 flex flex-wrap items-center gap-2">
         {stage === "aprovacao" && <select aria-label="Situação" className="field w-auto" value={d.status} onChange={(e) => saveDelivery({ status: e.target.value as Delivery["status"] })}>
           <option value="rascunho">Rascunho</option><option value="enviado">Enviado</option><option value="aprovado">Aprovado</option>
         </select>}
@@ -418,6 +423,7 @@ function useRatioIssues(p: Post) {
 function PostRow({ p, handle, publishing, phase, onPatch, onDelete, onSwap, onUnpin, onPublish }: { p: Post; handle: string | null; publishing: boolean; phase: "saving" | "sending" | null; onPatch: (id: string, patch: Partial<Post>) => void; onDelete: (id: string) => void; onSwap: () => void; onUnpin: () => void; onPublish: () => void }) {
   const { date, time } = localParts(p.scheduled_at);
   const [open, setOpen] = useState(false);
+  const [openScript, setOpenScript] = useState(false);
   const [confirmPub, setConfirmPub] = useState(false);
   const cv = coverOf(p);
   const ratio = useRatioIssues(p);
@@ -457,6 +463,7 @@ function PostRow({ p, handle, publishing, phase, onPatch, onDelete, onSwap, onUn
           <input aria-label="Horário" type="time" className="field" value={time} disabled={!date} onChange={(e) => onPatch(p.id, { scheduled_at: toIso(date, e.target.value) })} />
         </div>
         <div className="mt-2 flex flex-wrap items-center gap-4 text-xs font-semibold">
+          <button className={p.script?.trim() || openScript ? "text-mute hover:text-ink" : "text-accent hover:underline"} onClick={() => setOpenScript(!openScript)}>{openScript ? "Fechar roteiro" : p.script?.trim() ? "Roteiro ✓" : "+ Roteiro"}</button>
           <button className={p.caption?.trim() || open ? "text-mute hover:text-ink" : "text-accent hover:underline"} onClick={() => setOpen(!open)}>{open ? "Fechar legenda" : p.caption?.trim() ? "Legenda do Instagram ✓" : "+ Legenda do Instagram"}</button>
           <button className="text-mute hover:text-ink" onClick={onSwap}>{p.kind === "reels" ? "Trocar vídeo ou capa" : "Trocar arte"} · colar link</button>
           {!!p.pins?.length && <button className="text-accent hover:underline" onClick={onUnpin} title="Na próxima leitura do Drive, volta a seguir o número do arquivo">Trocado à mão · desfazer</button>}
@@ -493,6 +500,8 @@ function PostRow({ p, handle, publishing, phase, onPatch, onDelete, onSwap, onUn
             <button className="ml-2 text-xs font-semibold underline" onClick={() => onPatch(p.id, { approval: "pendente", approval_note: null })}>Marcar como corrigido</button>
           </div>
         )}
+        {openScript && <textarea aria-label="Roteiro" placeholder="Cenas, texto falado, referências. O cliente vê e aprova junto com o cronograma." className="field mt-2 min-h-32" value={p.script || ""} onChange={(e) => onPatch(p.id, { script: e.target.value })} />}
+        {!openScript && p.script?.trim() && <p className="mt-1 line-clamp-1 text-xs text-mute" title={p.script}>Roteiro: {p.script}</p>}
         {open && <textarea aria-label="Legenda do Instagram" placeholder="Legenda que vai no post do Instagram" className="field mt-2 min-h-24" value={p.caption || ""} onChange={(e) => onPatch(p.id, { caption: e.target.value })} />}
         {!open && p.caption?.trim() && <p className="mt-1 line-clamp-1 text-xs text-mute" title={p.caption}>Legenda: {p.caption}</p>}
       </div>

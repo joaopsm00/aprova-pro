@@ -39,18 +39,18 @@ export default function PlanBar({ d, posts, link, onDelivery, onPosts }: {
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="min-w-0">
           <p className="text-xs font-semibold text-accent">Antes da produção</p>
-          <h2 className="text-lg font-bold">Aprovação do cronograma</h2>
+          <h2 className="text-lg font-bold">Aprovação do roteiro</h2>
           <p className="mt-0.5 text-sm text-mute">
-            {st === "rascunho" && "Importe o cronograma (temas, datas, legendas e roteiros) e envie para o cliente aprovar. Os cards de produção aparecem no quadro quando ele aprovar."}
+            {st === "rascunho" && "Importe o cronograma (temas, datas, roteiros e legendas) e envie para o cliente aprovar. Quando ele aprovar, as tarefas de captação, design e edição aparecem na Produção."}
             {st === "enviado" && <>Enviado {d.plan_sent_at ? `em ${fmtDate(d.plan_sent_at, true)}` : ""}. O cliente vê só o texto, sem arquivos.</>}
-            {st === "aprovado" && <>Aprovado{d.plan_approved_by ? ` por ${d.plan_approved_by}` : ""}{d.plan_approved_at ? ` em ${fmtDate(d.plan_approved_at, true)}` : ""}. A produção já está no quadro.</>}
+            {st === "aprovado" && <>Aprovado{d.plan_approved_by ? ` por ${d.plan_approved_by}` : ""}{d.plan_approved_at ? ` em ${fmtDate(d.plan_approved_at, true)}` : ""}. As tarefas já estão na Produção.</>}
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
           {st === "rascunho" && <>
             <button className="btn" onClick={skip} disabled={busy}>Pular esta etapa</button>
             <button className="btn-pri" onClick={send} disabled={busy || !posts.length} title={!posts.length ? "Importe o cronograma primeiro" : undefined}>
-              {copied ? "Link copiado ✓" : "Enviar cronograma e copiar link"}
+              {copied ? "Link copiado ✓" : "Enviar roteiro e copiar link"}
             </button>
           </>}
           {st !== "rascunho" && <button className="btn" onClick={copy}>{copied ? "Link copiado ✓" : "Copiar link do cliente"}</button>}
@@ -78,7 +78,7 @@ export default function PlanBar({ d, posts, link, onDelivery, onPosts }: {
               <button className="btn shrink-0" onClick={() => resend(p)}>Corrigi · reenviar</button>
             </li>
           ))}
-          <li className="text-xs text-mute">Corrija o tema ou a legenda nos posts abaixo e toque em reenviar. O item volta para o cliente aprovar.</li>
+          <li className="text-xs text-mute">Corrija o roteiro, o tema ou a legenda nos posts abaixo e toque em reenviar. O item volta para o cliente aprovar.</li>
         </ul>
       )}
       {err && <p className="mt-2 text-sm text-bad" role="alert">{err}</p>}

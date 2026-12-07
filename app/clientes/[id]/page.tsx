@@ -8,7 +8,6 @@ import InstagramCard from "@/components/InstagramCard";
 import InstagramEngagement from "@/components/InstagramEngagement";
 import ConnectInstagram, { checkConnection } from "@/components/ConnectInstagram";
 import Avatar from "@/components/Avatar";
-import { type Stage } from "@/components/StageBar";
 import { supabase, type Client, type Delivery, type Post } from "@/lib/supabase";
 import { MONTHS, addDays, dayKey, fmtDate, fmtTime, mondayOf, nextMonthTitle, relDays } from "@/lib/dates";
 import { KIND_LABEL, coverOf, thumb } from "@/lib/drive";
@@ -25,7 +24,6 @@ const missing = (p: Post) => (p.kind === "reels" ? (!p.video_id ? "sem vídeo" :
 function ClientPage() {
   const { id } = useParams<{ id: string }>();
   const sp = useSearchParams();
-  const stage: Stage = sp.get("etapa") === "dados" ? "dados" : "cliente";
   const needMonth = sp.get("precisa") === "mes";
   const router = useRouter();
   const [c, setC] = useState<Client | null>(null);
@@ -40,7 +38,7 @@ function ClientPage() {
   const [notesSaved, setNotesSaved] = useState(true);
   const [month, setMonth] = useState(() => { const d = new Date(); return { y: d.getFullYear(), m: d.getMonth() }; });
   const [copied, setCopied] = useState("");
-  const tab = stage === "dados" ? "engajamento" : "geral";
+  const [tab, setTab] = useState<"geral" | "engajamento">(sp.get("etapa") === "dados" ? "engajamento" : "geral");
 
   const refreshConnection = async () => {
     const r = await checkConnection(id);
@@ -109,7 +107,7 @@ function ClientPage() {
 
   return (
     <>
-      {stage === "dados" && <p className="mt-3 text-xs font-semibold text-accent">Dados · como o perfil está indo</p>}
+      <nav aria-label="Caminho" className="text-sm text-mute"><Link href="/clientes" className="hover:text-ink">Clientes</Link> ›</nav>
 
       {/* Cabeçalho */}
       <div className="mt-3 flex flex-wrap items-center gap-4">
@@ -153,6 +151,14 @@ function ClientPage() {
         </div>
       </div>
 
+      <div role="tablist" className="mt-6 flex gap-5 border-b border-line text-sm font-semibold">
+        {(["geral", "engajamento"] as const).map((k) => (
+          <button key={k} role="tab" aria-selected={tab === k} onClick={() => setTab(k)}
+            className={`-mb-px border-b-2 pb-2.5 ${tab === k ? "border-accent text-ink" : "border-transparent text-mute hover:text-ink"}`}>
+            {k === "geral" ? "Geral" : "Engajamento"}
+          </button>
+        ))}
+      </div>
       {needMonth && (
         <div className="card mt-6 border-accent/40 p-4 text-sm">
           <b>Crie o mês primeiro.</b> Plano, Aprovação e Publicação trabalham dentro de um mês. Toque em <b>+ Nova entrega</b> para começar.

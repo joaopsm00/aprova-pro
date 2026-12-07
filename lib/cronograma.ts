@@ -9,7 +9,7 @@
  * que é a mesma usada nos arquivos do Drive (1.mp4, 2.mp4…).
  */
 export type Kind = "reels" | "carrossel" | "estatico";
-export type Parsed = { kind: Kind; number: number; explicit: boolean; title: string; caption: string | null; week: number | null; month: string | null };
+export type Parsed = { kind: Kind; number: number; explicit: boolean; title: string; caption: string | null; script: string | null; week: number | null; month: string | null };
 
 export const MONTHS = ["janeiro", "fevereiro", "marco", "abril", "maio", "junho", "julho", "agosto", "setembro", "outubro", "novembro", "dezembro"];
 const fold = (s: string) => s.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
@@ -70,7 +70,9 @@ export function parseCronograma(raw: string): Parsed[] {
       if (title.length > 90) title = title.slice(0, 87).replace(/\s+\S*$/, "") + "…";
     }
     const caption = cur.cap ? paragraphs(cur.cap) || null : null;
-    out.push({ kind: cur.kind, number: cur.number, explicit: cur.explicit, title, caption, week: cur.week, month: cur.month });
+    // roteiro: tudo o que vem entre o título e a legenda (cenas, texto falado, referências)
+    const script = cur.body.length ? paragraphs(cur.body) || null : null;
+    out.push({ kind: cur.kind, number: cur.number, explicit: cur.explicit, title, caption, script, week: cur.week, month: cur.month });
     cur = null;
   };
 
@@ -83,7 +85,7 @@ export function parseCronograma(raw: string): Parsed[] {
     if (POSTHEAD.test(l)) {
       close();
       count.estatico++;
-      cur = { kind: "estatico", number: count.estatico, explicit: false, title: l, caption: null, week, month, body: [], cap: null, titled: true };
+      cur = { kind: "estatico", number: count.estatico, explicit: false, title: l, caption: null, script: null, week, month, body: [], cap: null, titled: true };
       continue;
     }
     const h = HEAD.exec(l);
@@ -95,7 +97,7 @@ export function parseCronograma(raw: string): Parsed[] {
       let title = (h[3] || "").trim();
       // tema quebrado em duas linhas: a de baixo começa com minúscula
       while (title && lines[i + 1] && /^[a-zà-ú(]/.test(lines[i + 1]) && !/[?.!]$/.test(title)) title += " " + lines[++i];
-      cur = { kind: k, number: count[k], explicit: !!h[2], title, caption: null, week, month, body: [], cap: null, titled: !!title };
+      cur = { kind: k, number: count[k], explicit: !!h[2], title, caption: null, script: null, week, month, body: [], cap: null, titled: !!title };
       continue;
     }
     if (!cur) continue;
@@ -109,7 +111,7 @@ export function parseCronograma(raw: string): Parsed[] {
 }
 
 /* ---------- Conferência da importação ---------- */
-export type ImportItem = { kind: Kind; number: number | null; explicit?: boolean; title: string; caption: string | null; week: number | null; month?: string | null };
+export type ImportItem = { kind: Kind; number: number | null; explicit?: boolean; title: string; caption: string | null; script?: string | null; week: number | null; month?: string | null };
 export type ImportRow<P> = ImportItem & { n: number; match: P | null; on: boolean };
 
 /**
