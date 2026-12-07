@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import Shell, { eventText } from "@/components/Shell";
 import ConnectInstagram from "@/components/ConnectInstagram";
 import Avatar from "@/components/Avatar";
+import FirstPassCard from "@/components/FirstPassCard";
 import { supabase, type Overview, type Post, type Delivery } from "@/lib/supabase";
 import { WEEKDAYS, addDays, dayKey, daysFrom, ddmm, fmtDate, fmtTime, relDays, relTime, weekdayOf } from "@/lib/dates";
 import { KIND_LABEL, coverOf, thumb } from "@/lib/drive";
@@ -130,6 +131,8 @@ function Dashboard() {
             <Kpi value={waiting} label={waiting === 1 ? "entrega aguardando aprovação" : "entregas aguardando aprovação"} tone={waiting ? "warn" : undefined} />
             <Kpi value={drafts} label={drafts === 1 ? "rascunho em andamento" : "rascunhos em andamento"} />
           </div>
+
+          <div className="mt-4"><FirstPassCard clients={active} /></div>
 
           <div className="mt-8 grid gap-8 lg:grid-cols-[minmax(0,1fr)_380px]">
             {/* Clientes */}

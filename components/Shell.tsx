@@ -5,6 +5,7 @@ import { useEffect, useRef, useState } from "react";
 import { supabase } from "@/lib/supabase";
 import Logo, { Mark } from "@/components/Logo";
 import Responsavel from "@/components/Responsavel";
+import Bell from "@/components/Bell";
 
 type State = "loading" | "out" | "noaccess" | "ok";
 type Toast = { id: string; text: string; sub: string; href: string; tone: "view" | "ok" | "adj" };
@@ -21,6 +22,7 @@ export function eventText(kind: string, name: string | null, client: string, tit
 export default function Shell({ children }: { children: React.ReactNode }) {
   const [state, setState] = useState<State>("loading");
   const [email, setEmail] = useState("");
+  const [uid, setUid] = useState("");
   const [toasts, setToasts] = useState<Toast[]>([]);
   const router = useRouter();
   const path = usePathname();
@@ -32,6 +34,7 @@ export default function Shell({ children }: { children: React.ReactNode }) {
       const s = data.session;
       if (!s) { setState("out"); router.replace(`/login?next=${encodeURIComponent(path)}`); return; }
       setEmail(s.user.email || "");
+      setUid(s.user.id);
       const { data: m } = await supabase.from("members").select("user_id").eq("user_id", s.user.id).maybeSingle();
       setState(m ? "ok" : "noaccess");
     };
@@ -79,15 +82,16 @@ export default function Shell({ children }: { children: React.ReactNode }) {
 
   const nav = [
     { href: "/", label: "Painel" },
-    { href: "/equipe", label: "Equipe e marca" },
+    { href: "/demandas", label: "Demandas" },
+    { href: "/equipe", label: "Equipe" },
   ];
   const askNotify = typeof Notification !== "undefined" && Notification.permission === "default";
   return (
     <div className="app-dark flex flex-col">
       <header className="sticky top-0 z-20 border-b border-line bg-[#0f0d0c]/85 backdrop-blur-md">
-        <div className="mx-auto flex h-14 max-w-6xl items-center gap-x-8 px-4">
-          <Link href="/" aria-label="AprovaPost" className="shrink-0"><Logo size="size-7" /></Link>
-          <nav className="flex h-full gap-6" aria-label="Seções">
+        <div className="mx-auto flex h-14 max-w-6xl items-center gap-x-5 px-4 sm:gap-x-8">
+          <Link href="/" aria-label="AprovaPost" className="shrink-0"><span className="sm:hidden"><Mark className="size-7" /></span><span className="hidden sm:inline"><Logo size="size-7" /></span></Link>
+          <nav className="flex h-full gap-4 sm:gap-6" aria-label="Seções">
             {nav.map((n) => {
               const on = n.href === "/" ? path === "/" || path.startsWith("/clientes") || path.startsWith("/entregas") : path.startsWith(n.href);
               return (
@@ -99,16 +103,17 @@ export default function Shell({ children }: { children: React.ReactNode }) {
               );
             })}
           </nav>
-          <div className="ml-auto flex items-center gap-4 text-sm text-mute">
+          <div className="ml-auto flex items-center gap-3 text-sm text-mute sm:gap-4">
+            <Bell userId={uid} />
             {askNotify && <button className="hidden font-semibold text-accent hover:underline sm:inline" onClick={() => Notification.requestPermission()}>Ativar avisos</button>}
             <span className="hidden max-w-48 truncate lg:inline">{email}</span>
-            <button onClick={out} className="font-semibold text-ink/80 hover:text-ink">Sair</button>
+            <button onClick={out} className="hidden font-semibold text-ink/80 hover:text-ink sm:inline">Sair</button>
           </div>
         </div>
       </header>
       <main className="mx-auto w-full max-w-6xl flex-1 px-4 py-8 sm:py-10">{children}</main>
       <div className="mx-auto w-full max-w-6xl px-4 pb-8 pt-4">
-        <div className="border-t border-line pt-5"><Responsavel compact /></div>
+        <div className="flex items-start justify-between gap-4 border-t border-line pt-5"><Responsavel compact /><button onClick={out} className="text-sm font-semibold text-ink/80 hover:text-ink sm:hidden">Sair</button></div>
       </div>
 
       {/* avisos */}
