@@ -1,13 +1,14 @@
 "use client";
 import Link from "next/link";
-import { useParams, useRouter } from "next/navigation";
-import { useEffect, useMemo, useState } from "react";
+import { useParams, useRouter, useSearchParams } from "next/navigation";
+import { Suspense, useEffect, useMemo, useState } from "react";
 import Shell from "@/components/Shell";
 import DeleteButton from "@/components/Confirm";
 import InstagramCard from "@/components/InstagramCard";
 import InstagramEngagement from "@/components/InstagramEngagement";
 import ConnectInstagram, { checkConnection } from "@/components/ConnectInstagram";
 import Avatar from "@/components/Avatar";
+import StageBar, { type Stage } from "@/components/StageBar";
 import { supabase, type Client, type Delivery, type Post } from "@/lib/supabase";
 import { MONTHS, addDays, dayKey, fmtDate, fmtTime, mondayOf, nextMonthTitle, relDays } from "@/lib/dates";
 import { KIND_LABEL, coverOf, thumb } from "@/lib/drive";
@@ -23,6 +24,9 @@ const missing = (p: Post) => (p.kind === "reels" ? (!p.video_id ? "sem vídeo" :
 
 function ClientPage() {
   const { id } = useParams<{ id: string }>();
+  const sp = useSearchParams();
+  const stage: Stage = sp.get("etapa") === "dados" ? "dados" : "cliente";
+  const needMonth = sp.get("precisa") === "mes";
   const router = useRouter();
   const [c, setC] = useState<Client | null>(null);
   const [dels, setDels] = useState<Delivery[]>([]);
@@ -36,7 +40,7 @@ function ClientPage() {
   const [notesSaved, setNotesSaved] = useState(true);
   const [month, setMonth] = useState(() => { const d = new Date(); return { y: d.getFullYear(), m: d.getMonth() }; });
   const [copied, setCopied] = useState("");
-  const [tab, setTab] = useState<"geral" | "engajamento">("geral");
+  const tab = stage === "dados" ? "engajamento" : "geral";
 
   const refreshConnection = async () => {
     const r = await checkConnection(id);
@@ -106,6 +110,7 @@ function ClientPage() {
   return (
     <>
       <Link href="/" className="text-sm font-semibold text-mute hover:text-ink">← Painel</Link>
+      {stage === "dados" && <p className="mt-3 text-xs font-semibold text-accent">Dados · como o perfil está indo</p>}
 
       {/* Cabeçalho */}
       <div className="mt-3 flex flex-wrap items-center gap-4">
@@ -149,19 +154,13 @@ function ClientPage() {
         </div>
       </div>
 
-      {/* Abas */}
-      <div className="mt-6 flex h-11 gap-6 border-b border-line">
-        {([["geral", "Visão geral"], ["engajamento", "Engajamento"]] as const).map(([k, l]) => (
-          <button key={k} onClick={() => setTab(k)} aria-current={tab === k ? "page" : undefined}
-            className={`relative flex h-full items-center text-sm font-semibold transition-colors ${tab === k ? "text-ink" : "text-mute hover:text-ink"}`}>
-            {l}
-            {tab === k && <span className="absolute inset-x-0 -bottom-px h-0.5 rounded-full bg-accent" />}
-          </button>
-        ))}
-      </div>
-
+      {needMonth && (
+        <div className="card mt-6 border-accent/40 p-4 text-sm">
+          <b>Crie o mês primeiro.</b> Plano, Aprovação e Publicação trabalham dentro de um mês. Toque em <b>+ Nova entrega</b> para começar.
+        </div>
+      )}
       {tab === "engajamento" ? (
-        <InstagramEngagement clientId={c.id} clientName={c.name} />
+        <div className="mt-6"><InstagramEngagement clientId={c.id} clientName={c.name} /></div>
       ) : (
         <>
           {/* Números */}
@@ -311,6 +310,7 @@ function ClientPage() {
           </div>
         </div>
       )}
+      <StageBar clientId={c.id} deliveryId={sp.get("mes") || dels[0]?.id || null} stage={stage} />
     </>
   );
 }
@@ -401,5 +401,5 @@ function EditClient({ c, onClose, onSaved, onDeleted }: { c: Client; onClose: ()
 }
 
 export default function Page() {
-  return <Shell><ClientPage /></Shell>;
+  return <Shell><Suspense><ClientPage /></Suspense></Shell>;
 }

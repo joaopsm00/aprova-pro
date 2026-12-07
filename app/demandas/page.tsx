@@ -15,6 +15,7 @@ import {
   type Board, type ClientLite, type Column, type DueFilter, type Filters, type Label, type LabelGroup, type Member, type Task,
 } from "@/lib/tasks";
 import Sheet from "@/components/Sheet";
+import StageBar, { StageContext } from "@/components/StageBar";
 
 type SavedView = { name: string; f: Filters };
 type View = "quadro" | "calendario";
@@ -39,6 +40,9 @@ function Demandas() {
   const [creating, setCreating] = useState(false);
   const [err, setErr] = useState("");
   const openId = params.get("d");
+  // aberto pela barra de etapas: Produção de um cliente (e mês)
+  const scopeClient = params.get("cliente");
+  const scopeMonth = params.get("mes");
   const ready = useRef(false);
 
   const load = useCallback(async () => {
@@ -85,9 +89,12 @@ function Demandas() {
   }, [load]);
 
   const doneCols = useMemo(() => new Set((b?.columns || []).filter((c) => c.role === "concluido").map((c) => c.id)), [b?.columns]);
-  const shown = useMemo(() => (b ? b.tasks.filter((t) => matches(t, f, b.labels, doneCols)) : []), [b, f, doneCols]);
+  const fx = useMemo(() => (scopeClient ? { ...f, clients: [scopeClient] } : f), [f, scopeClient]);
+  const shown = useMemo(() => (b ? b.tasks.filter((t) => matches(t, fx, b.labels, doneCols)
+    && (!scopeMonth || t.post?.delivery_id === scopeMonth || t.delivery_id === scopeMonth || (!t.post_id && !t.delivery_id))) : []), [b, fx, doneCols, scopeMonth]);
 
-  const open = (id: string | null) => router.replace(id ? `/demandas?d=${id}` : "/demandas", { scroll: false });
+  const base = scopeClient ? `cliente=${scopeClient}${scopeMonth ? `&mes=${scopeMonth}` : ""}` : "";
+  const open = (id: string | null) => router.replace(`/demandas?${[base, id ? `d=${id}` : ""].filter(Boolean).join("&")}`, { scroll: false });
 
   // soltar card: em coluna (data-drop="col:<id>") ou em dia do calendário (data-drop="day:yyyy-mm-dd")
   const { drag, start } = useDrag(async ({ id, target, y }) => {
@@ -121,7 +128,7 @@ function Demandas() {
     const last = b.tasks.filter((t) => t.column_id === col).sort(byPosition).at(-1);
     // já nasce com o filtro de pessoa/cliente ativo, para não sumir da tela
     const person = f.people.find((p) => p !== "none");
-    const client = f.clients.length === 1 && f.clients[0] !== "none" ? f.clients[0] : null;
+    const client = fx.clients.length === 1 && fx.clients[0] !== "none" ? fx.clients[0] : null;
     const { data, error } = await supabase.from("tasks")
       .insert({ title: title.trim().slice(0, 200), column_id: col, client_id: client, position: (last?.position ?? 0) + 1000 })
       .select("id").single();
@@ -152,9 +159,11 @@ function Demandas() {
 
   return (
     <>
+      {scopeClient && <div className="mb-5"><StageContext clientId={scopeClient} deliveryId={scopeMonth} stage="producao" /></div>}
       <div className="flex items-end justify-between gap-3">
         <div className="min-w-0">
-          <h1 className="title-wide text-[clamp(28px,5vw,52px)]">Demandas</h1>
+          {scopeClient && <p className="text-xs font-semibold text-accent">Produção · demandas deste cliente</p>}
+          <h1 className="title-wide text-[clamp(28px,5vw,52px)]">{scopeClient ? "Produção" : "Demandas"}</h1>
           <p className="mt-1 text-sm text-mute sm:mt-2 sm:text-[15px]">
             {shown.filter((t) => !doneCols.has(t.column_id)).length} abertas{n > 0 && " no filtro"}
             {lateCount > 0 && <> · <button className="font-semibold text-bad hover:underline" onClick={() => setF({ ...EMPTY_FILTERS, due: "atrasadas" })}>{lateCount} atrasada{lateCount > 1 ? "s" : ""}</button></>}
@@ -272,7 +281,7 @@ function Demandas() {
 
       {view === "quadro" && (
         <button onClick={() => setCreating(true)} aria-label="Nova demanda"
-          className="fixed bottom-[max(1.25rem,env(safe-area-inset-bottom))] right-5 z-30 grid size-14 place-items-center rounded-full bg-accent text-3xl font-light text-[#120c06] shadow-xl shadow-black/50 active:scale-95 sm:hidden">+</button>
+          className={`fixed right-5 z-30 ${scopeClient ? "bottom-[calc(5.5rem+env(safe-area-inset-bottom))]" : "bottom-[max(1.25rem,env(safe-area-inset-bottom))]"} grid size-14 place-items-center rounded-full bg-accent text-3xl font-light text-[#120c06] shadow-xl shadow-black/50 active:scale-95 sm:hidden`}>+</button>
       )}
       {creating && active && (
         <NewTask b={b} col={active.id} onClose={() => setCreating(false)}
@@ -299,6 +308,7 @@ function Demandas() {
         <FilterPanel b={b} f={f} setF={setF} toggle={toggle} onClose={() => setPanel(false)}
           onSave={(name) => { const nv = [...views.filter((v) => v.name !== name), { name, f }]; setViews(nv); store(`demandas:views:${b.me}`, { v: nv }); }} />
       )}
+      {scopeClient && <StageBar clientId={scopeClient} deliveryId={scopeMonth} stage="producao" />}
       {settings && <TaskSettings b={b} onClose={() => setSettings(false)} onChanged={load} />}
       {openId && (task ? <TaskDetail key={task.id} task={task} b={b} onClose={() => open(null)} onChanged={load} />
         : <Missing onClose={() => open(null)} />)}
