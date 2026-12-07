@@ -16,7 +16,6 @@ import {
 } from "@/lib/tasks";
 import Sheet from "@/components/Sheet";
 import NewTaskSheet from "@/components/NewTaskSheet";
-import StageBar, { StageContext } from "@/components/StageBar";
 
 type SavedView = { name: string; f: Filters };
 type View = "quadro" | "calendario";
@@ -160,11 +159,10 @@ function Demandas() {
 
   return (
     <>
-      {scopeClient && <div className="mb-5"><StageContext clientId={scopeClient} deliveryId={scopeMonth} stage="producao" /></div>}
       <div className="flex items-end justify-between gap-3">
         <div className="min-w-0">
-          {scopeClient && <p className="text-xs font-semibold text-accent">Produção · demandas deste cliente</p>}
-          <h1 className="title-wide text-[clamp(28px,5vw,52px)]">{scopeClient ? "Produção" : "Demandas"}</h1>
+          <p className="text-xs font-semibold text-accent">{scopeClient ? "Produção · deste cliente" : "Produção · toda a equipe"}</p>
+          <h1 className="title-wide text-[clamp(28px,5vw,52px)]">Produção</h1>
           <p className="mt-1 text-sm text-mute sm:mt-2 sm:text-[15px]">
             {shown.filter((t) => !doneCols.has(t.column_id)).length} abertas{n > 0 && " no filtro"}
             {lateCount > 0 && <> · <button className="font-semibold text-bad hover:underline" onClick={() => setF({ ...EMPTY_FILTERS, due: "atrasadas" })}>{lateCount} atrasada{lateCount > 1 ? "s" : ""}</button></>}
@@ -283,7 +281,7 @@ function Demandas() {
 
       {view === "quadro" && (
         <button onClick={() => setCreating(true)} aria-label="Nova demanda"
-          className={`fixed right-5 z-30 ${scopeClient ? "bottom-[calc(5.5rem+env(safe-area-inset-bottom))]" : "bottom-[max(1.25rem,env(safe-area-inset-bottom))]"} grid size-14 place-items-center rounded-full bg-accent text-3xl font-light text-[#120c06] shadow-xl shadow-black/50 active:scale-95 sm:hidden`}>+</button>
+          className={`fixed right-5 z-30 bottom-[calc(5.5rem+env(safe-area-inset-bottom))] grid size-14 place-items-center rounded-full bg-accent text-3xl font-light text-[#120c06] shadow-xl shadow-black/50 active:scale-95 sm:hidden`}>+</button>
       )}
       {creating && (
         <NewTaskSheet b={b} clientId={scopeClient || (fx.clients.length === 1 && fx.clients[0] !== "none" ? fx.clients[0] : null)} deliveryId={scopeMonth}
@@ -311,7 +309,6 @@ function Demandas() {
         <FilterPanel b={b} f={f} setF={setF} toggle={toggle} onClose={() => setPanel(false)}
           onSave={(name) => { const nv = [...views.filter((v) => v.name !== name), { name, f }]; setViews(nv); store(`demandas:views:${b.me}`, { v: nv }); }} />
       )}
-      {scopeClient && <StageBar clientId={scopeClient} deliveryId={scopeMonth} stage="producao" />}
       {settings && <TaskSettings b={b} onClose={() => setSettings(false)} onChanged={load} />}
       {openId && (task ? <TaskDetail key={task.id} task={task} b={b} onClose={() => open(null)} onChanged={load} />
         : <Missing onClose={() => open(null)} />)}

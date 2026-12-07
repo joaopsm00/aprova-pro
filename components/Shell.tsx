@@ -1,11 +1,12 @@
 "use client";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { useEffect, useRef, useState } from "react";
+import { Suspense, useEffect, useRef, useState } from "react";
 import { supabase } from "@/lib/supabase";
 import Logo, { Mark } from "@/components/Logo";
 import Responsavel from "@/components/Responsavel";
 import Bell from "@/components/Bell";
+import StageBar, { ScopeSwitcher } from "@/components/StageBar";
 
 type State = "loading" | "out" | "noaccess" | "ok";
 type Toast = { id: string; text: string; sub: string; href: string; tone: "view" | "ok" | "adj" };
@@ -84,44 +85,28 @@ export default function Shell({ children }: { children: React.ReactNode }) {
       </div>
     );
 
-  const nav = [
-    { href: "/", label: "Painel" },
-    { href: "/demandas", label: "Demandas" },
-    { href: "/equipe", label: "Equipe" },
-  ];
   const askNotify = typeof Notification !== "undefined" && Notification.permission === "default";
   return (
     <div className="app-dark flex flex-col">
-      <header className="sticky top-0 z-20 border-b border-line bg-[#0f0d0c]/85 backdrop-blur-md">
-        <div className="mx-auto flex h-14 max-w-6xl items-center gap-x-5 px-4 sm:gap-x-8">
-          <Link href="/" aria-label="AprovaPost" className="shrink-0"><span className="sm:hidden"><Mark className="size-7" /></span><span className="hidden sm:inline"><Logo size="size-7" /></span></Link>
-          <nav className="flex h-full gap-4 sm:gap-6" aria-label="Seções">
-            {nav.map((n) => {
-              const on = n.href === "/" ? path === "/" || path.startsWith("/clientes") || path.startsWith("/entregas") : path.startsWith(n.href);
-              return (
-                <Link key={n.href} href={n.href} aria-current={on ? "page" : undefined}
-                  className={`relative flex h-full items-center text-sm font-semibold transition-colors ${on ? "text-ink" : "text-mute hover:text-ink"}`}>
-                  {n.label}
-                  {on && <span className="absolute inset-x-0 -bottom-px h-0.5 rounded-full bg-accent" />}
-                </Link>
-              );
-            })}
-          </nav>
-          <div className="ml-auto flex items-center gap-3 text-sm text-mute sm:gap-4">
+      <header className="sticky top-0 z-30 border-b border-line bg-[#0f0d0c]/90 backdrop-blur-md">
+        <div className="mx-auto flex h-14 max-w-6xl items-center gap-3 px-4">
+          <Link href="/" aria-label="AprovaPost · início" className="shrink-0"><span className="sm:hidden"><Mark className="size-7" /></span><span className="hidden sm:inline"><Logo size="size-7" /></span></Link>
+          <Suspense fallback={<div className="h-10 flex-1" />}><ScopeSwitcher /></Suspense>
+          <div className="ml-auto flex shrink-0 items-center gap-1.5">
             <Bell userId={uid} />
-            {askNotify && <button className="hidden font-semibold text-accent hover:underline sm:inline" onClick={() => Notification.requestPermission()}>Ativar avisos</button>}
-            <span className="hidden max-w-48 truncate lg:inline">{email}</span>
-            <button onClick={out} className="hidden font-semibold text-ink/80 hover:text-ink sm:inline">Sair</button>
+            <Profile email={email} askNotify={askNotify} onOut={out} />
           </div>
         </div>
       </header>
-      <main className="mx-auto w-full max-w-6xl flex-1 px-4 py-8 sm:py-10">{children}</main>
+      <main className="mx-auto w-full max-w-6xl flex-1 px-4 py-6 sm:py-10">{children}</main>
       <div className="mx-auto w-full max-w-6xl px-4 pb-8 pt-4">
-        <div className="flex items-start justify-between gap-4 border-t border-line pt-5"><Responsavel compact /><button onClick={out} className="text-sm font-semibold text-ink/80 hover:text-ink sm:hidden">Sair</button></div>
+        <div className="border-t border-line pt-5"><Responsavel compact /></div>
       </div>
 
+      <Suspense><StageBar /></Suspense>
+
       {/* avisos */}
-      <div className="pointer-events-none fixed bottom-4 right-4 z-[70] grid w-[min(360px,calc(100vw-32px))] gap-2" aria-live="polite">
+      <div className="pointer-events-none fixed bottom-24 right-4 z-[70] grid w-[min(360px,calc(100vw-32px))] gap-2" aria-live="polite">
         {toasts.map((t) => (
           <Link key={t.id} href={t.href} className="pointer-events-auto card flex items-start gap-3 p-3 shadow-2xl shadow-black/60 hover:border-accent">
             <span className={`mt-1 size-2.5 shrink-0 rounded-full ${t.tone === "ok" ? "bg-ok" : t.tone === "adj" ? "bg-warn" : "bg-accent"}`} />
@@ -132,6 +117,33 @@ export default function Shell({ children }: { children: React.ReactNode }) {
           </Link>
         ))}
       </div>
+    </div>
+  );
+}
+
+/** Perfil: e-mail, equipe e configurações, avisos do navegador e sair. */
+function Profile({ email, askNotify, onOut }: { email: string; askNotify: boolean; onOut: () => void }) {
+  const [open, setOpen] = useState(false);
+  const box = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    const close = (e: MouseEvent) => { if (box.current && !box.current.contains(e.target as Node)) setOpen(false); };
+    document.addEventListener("mousedown", close);
+    return () => document.removeEventListener("mousedown", close);
+  }, [open]);
+  const ini = (email.split("@")[0] || "?").slice(0, 2).toUpperCase();
+  return (
+    <div className="relative" ref={box}>
+      <button onClick={() => setOpen(!open)} aria-expanded={open} aria-label="Perfil e configurações"
+        className="grid size-9 place-items-center rounded-full bg-[#3a332c] text-xs font-bold text-ink hover:ring-2 hover:ring-line">{ini}</button>
+      {open && (
+        <div className="card absolute right-0 top-11 z-50 grid w-64 p-1.5 shadow-2xl shadow-black/60">
+          <p className="truncate px-3 pb-2 pt-1.5 text-xs text-mute">{email}</p>
+          <Link href="/equipe" onClick={() => setOpen(false)} className="rounded-lg px-3 py-2.5 text-sm font-semibold hover:bg-paper">Equipe, marca e integrações</Link>
+          {askNotify && <button onClick={() => { Notification.requestPermission(); setOpen(false); }} className="rounded-lg px-3 py-2.5 text-left text-sm font-semibold text-accent hover:bg-paper">Ativar avisos no navegador</button>}
+          <button onClick={onOut} className="rounded-lg px-3 py-2.5 text-left text-sm font-semibold hover:bg-paper">Sair</button>
+        </div>
+      )}
     </div>
   );
 }

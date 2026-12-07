@@ -109,7 +109,8 @@ function Dashboard() {
     <>
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
-          <h1 className="title-wide text-[clamp(36px,5vw,52px)]">Painel</h1>
+          <p className="text-xs font-semibold text-accent">Cliente · todos os clientes</p>
+          <h1 className="title-wide text-[clamp(32px,5vw,52px)]">Clientes</h1>
           <p className="mt-2 text-[15px] text-mute first-letter:uppercase">{hoje}</p>
         </div>
         <button className="btn-pri min-h-11 px-5" onClick={() => setAdding(true)}>+ Novo cliente</button>

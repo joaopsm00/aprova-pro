@@ -8,7 +8,7 @@ import InstagramCard from "@/components/InstagramCard";
 import InstagramEngagement from "@/components/InstagramEngagement";
 import ConnectInstagram, { checkConnection } from "@/components/ConnectInstagram";
 import Avatar from "@/components/Avatar";
-import StageBar, { type Stage } from "@/components/StageBar";
+import { type Stage } from "@/components/StageBar";
 import { supabase, type Client, type Delivery, type Post } from "@/lib/supabase";
 import { MONTHS, addDays, dayKey, fmtDate, fmtTime, mondayOf, nextMonthTitle, relDays } from "@/lib/dates";
 import { KIND_LABEL, coverOf, thumb } from "@/lib/drive";
@@ -109,7 +109,6 @@ function ClientPage() {
 
   return (
     <>
-      <Link href="/" className="text-sm font-semibold text-mute hover:text-ink">← Painel</Link>
       {stage === "dados" && <p className="mt-3 text-xs font-semibold text-accent">Dados · como o perfil está indo</p>}
 
       {/* Cabeçalho */}
@@ -310,7 +309,6 @@ function ClientPage() {
           </div>
         </div>
       )}
-      <StageBar clientId={c.id} deliveryId={sp.get("mes") || dels[0]?.id || null} stage={stage} />
     </>
   );
 }

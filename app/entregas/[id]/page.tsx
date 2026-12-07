@@ -6,7 +6,7 @@ import Shell, { eventText } from "@/components/Shell";
 import DeleteButton from "@/components/Confirm";
 import ImportCronograma from "@/components/ImportCronograma";
 import PlanBar from "@/components/PlanBar";
-import StageBar, { StageContext, type Stage } from "@/components/StageBar";
+import { type Stage } from "@/components/StageBar";
 import { supabase, type Client, type Delivery, type Folders, type Kind, type Post } from "@/lib/supabase";
 import { KIND_LABEL, GROUP_FIELDS, coverOf, folderId, folderUrl, groupsOf, isImageEntry, keepPins, linkTarget, natural, plan, ratioIssue, readSubfolders, thumb, viewUrl, type Entry, type Group } from "@/lib/drive";
 import { WEEKDAYS, weekdayOf, addDays, dayKey, ddmm, fmtDate, localParts, mondayOf, relTime, toIso } from "@/lib/dates";
@@ -284,8 +284,7 @@ function Editor() {
   if (!d || !c) return <p className="text-mute">Carregando…</p>;
   return (
     <>
-      <StageContext clientId={c.id} deliveryId={d.id} stage={stage} />
-      <p className="mt-6 text-xs font-semibold text-accent">{{ plano: "Plano · cronograma do mês", aprovacao: "Aprovação · conteúdo pronto", publicacao: "Publicação · agenda do Instagram" }[stage as "plano"]}</p>
+      <p className="text-xs font-semibold text-accent">{{ plano: "Plano · cronograma do mês", aprovacao: "Aprovação · conteúdo pronto", publicacao: "Publicação · agenda do Instagram" }[stage as "plano"]}</p>
       <div className="mt-1 flex flex-wrap items-center gap-3">
         <input aria-label="Título da entrega" className="title-wide min-w-0 basis-full bg-transparent text-[clamp(30px,4.4vw,44px)] sm:basis-auto sm:flex-1 outline-none focus:underline focus:decoration-accent" value={d.title}
           onChange={(e) => setD({ ...d, title: e.target.value })} onBlur={(e) => saveDelivery({ title: e.target.value })} />
@@ -382,7 +381,6 @@ function Editor() {
         <p className="mt-1 text-xs text-mute">Em branco, usa o texto padrão da agência (Equipe e marca).</p>
       </section>}
       {swapping && <SwapModal p={swapping} posts={posts} onPick={swap} onLink={setFromLink} onClose={() => setSwapping(null)} />}
-      <StageBar clientId={c.id} deliveryId={d.id} stage={stage} />
 
     </>
   );
