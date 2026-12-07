@@ -4,7 +4,9 @@ import Sheet from "@/components/Sheet";
 import DeleteButton from "@/components/Confirm";
 import { supabase } from "@/lib/supabase";
 import { localParts, relTime, toIso } from "@/lib/dates";
-import { PRIORITIES, initials, isLate, memberName, type Board, type Task } from "@/lib/tasks";
+import { APPROVAL_CHIP, PRIORITIES, initials, isLate, memberName, type Board, type Task } from "@/lib/tasks";
+import { coverOf, thumb } from "@/lib/drive";
+import Link from "next/link";
 
 type Item = { id: string; text: string; done: boolean; position: number };
 type Comment = { id: string; user_id: string | null; body: string; created_at: string };
@@ -107,7 +109,7 @@ export default function TaskDetail({ task, b, onClose, onChanged }: { task: Task
   const setDue = (date: string, time: string, hasTime: boolean) =>
     save({ due_at: date ? toIso(date, hasTime && time ? time : "12:00") : null, due_has_time: !!date && hasTime && !!time });
   const col = b.columns.find((c) => c.id === t.column_id);
-  const name = (uid: string | null) => memberName(b.members.find((m) => m.user_id === uid));
+  const name = (uid: string | null) => (uid ? memberName(b.members.find((m) => m.user_id === uid)) : "Cliente");
   const done = items.filter((i) => i.done).length;
 
   return (
@@ -116,6 +118,20 @@ export default function TaskDetail({ task, b, onClose, onChanged }: { task: Task
             value={t.title} aria-label="Título"
             onChange={(e) => setT({ ...t, title: e.target.value })}
             onBlur={() => { const v = t.title.trim(); if (v && v !== task.title) save({ title: v }); else setT({ ...t, title: task.title }); }} />
+      {t.post && (() => {
+        const p = t.post!, cv = coverOf(p), chip = APPROVAL_CHIP[p.approval];
+        return (
+          <Link href={`/entregas/${p.delivery_id}`} className="mb-5 flex items-center gap-3 rounded-xl border border-line bg-raised p-2.5 hover:border-mute/60">
+            <span className="h-14 w-11 shrink-0 overflow-hidden rounded-md bg-paper">{cv && <img src={thumb(cv, 160)} alt="" className="size-full object-cover" referrerPolicy="no-referrer" />}</span>
+            <span className="min-w-0 flex-1">
+              <span className={`chip ${chip.cls}`}>{chip.text}</span>
+              {p.approval === "ajuste" && p.approval_note && <span className="mt-1 block truncate text-sm">“{p.approval_note}”</span>}
+              <span className="mt-1 block text-xs text-mute">Post da entrega · a aprovação é do cliente</span>
+            </span>
+            <span className="shrink-0 text-sm font-semibold text-accent">Abrir na entrega →</span>
+          </Link>
+        );
+      })()}
       <div className="grid gap-6 md:grid-cols-[minmax(0,1fr)_240px]">
         <div className="min-w-0">
           <label className="label" htmlFor="desc">Descrição</label>
@@ -177,7 +193,7 @@ export default function TaskDetail({ task, b, onClose, onChanged }: { task: Task
           ) : (
             <ul className="mt-3 grid gap-2 text-sm">
               {events.map((e) => (
-                <li key={e.id} className="text-mute"><b className="text-ink">{e.user_id ? name(e.user_id) : "Sistema"}</b> {EV[e.kind] || e.kind}{e.detail ? <> <b className="text-ink">{e.detail}</b></> : null} · {relTime(e.created_at)}</li>
+                <li key={e.id} className="text-mute"><b className="text-ink">{e.user_id ? name(e.user_id) : "Automático"}</b> {EV[e.kind] || e.kind}{e.detail ? <> <b className="text-ink">{e.detail}</b></> : null} · {relTime(e.created_at)}</li>
               ))}
             </ul>
           )}

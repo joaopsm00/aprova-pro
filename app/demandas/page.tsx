@@ -8,9 +8,10 @@ import TaskSettings from "@/components/TaskSettings";
 import TaskCalendar, { type CalPost } from "@/components/TaskCalendar";
 import { supabase } from "@/lib/supabase";
 import { fmtDate, fmtTime } from "@/lib/dates";
+import { coverOf, thumb } from "@/lib/drive";
 import { useDrag } from "@/lib/useDrag";
 import {
-  EMPTY_FILTERS, PRIORITIES, TASK_SELECT, activeCount, byPosition, initials, isLate, loadSaved, matches, memberName, positionAt, store,
+  APPROVAL_CHIP, EMPTY_FILTERS, PRIORITIES, TASK_SELECT, activeCount, byPosition, initials, isLate, loadSaved, matches, memberName, positionAt, store,
   type Board, type ClientLite, type Column, type DueFilter, type Filters, type Label, type LabelGroup, type Member, type Task,
 } from "@/lib/tasks";
 import Sheet from "@/components/Sheet";
@@ -33,6 +34,9 @@ function Demandas() {
   const [panel, setPanel] = useState(false);
   const [settings, setSettings] = useState(false);
   const [adding, setAdding] = useState<string | null>(null);
+  const [mcol, setMcol] = useState<string | null>(null); // coluna aberta no celular
+  const [moving, setMoving] = useState<Task | null>(null);
+  const [creating, setCreating] = useState(false);
   const [err, setErr] = useState("");
   const openId = params.get("d");
   const ready = useRef(false);
@@ -124,6 +128,15 @@ function Demandas() {
     if (error || !data) { setErr("Não deu para criar a demanda."); return; }
     if (person) await supabase.from("task_assignees").insert({ task_id: data.id, user_id: person });
     await load();
+    return data.id as string;
+  };
+  const moveTo = async (t: Task, col: string) => {
+    if (!b || col === t.column_id) return;
+    const top = b.tasks.filter((x) => x.column_id === col).sort(byPosition)[0];
+    const patch = { column_id: col, position: (top?.position ?? 1000) - 1000 };
+    setB({ ...b, tasks: b.tasks.map((x) => (x.id === t.id ? { ...x, ...patch } : x)) });
+    const { error } = await supabase.from("tasks").update(patch).eq("id", t.id);
+    if (error) { setErr("Não deu para mover. Tente de novo."); load(); }
   };
 
   if (err && !b) return <p className="text-bad">{err}</p>;
@@ -134,13 +147,15 @@ function Demandas() {
   const toggle = <T,>(arr: T[], v: T) => (arr.includes(v) ? arr.filter((x) => x !== v) : [...arr, v]);
   const lateCount = b.tasks.filter((t) => isLate(t) && !doneCols.has(t.column_id)).length;
   const task = openId ? b.tasks.find((t) => t.id === openId) : null;
+  const active = b.columns.find((c) => c.id === mcol) || b.columns[0];
+  const activeList = shown.filter((t) => t.column_id === active?.id).sort(byPosition);
 
   return (
     <>
       <div className="flex items-end justify-between gap-3">
         <div className="min-w-0">
-          <h1 className="title-wide text-[clamp(32px,5vw,52px)]">Demandas</h1>
-          <p className="mt-2 text-[15px] text-mute">
+          <h1 className="title-wide text-[clamp(28px,5vw,52px)]">Demandas</h1>
+          <p className="mt-1 text-sm text-mute sm:mt-2 sm:text-[15px]">
             {shown.filter((t) => !doneCols.has(t.column_id)).length} abertas{n > 0 && " no filtro"}
             {lateCount > 0 && <> · <button className="font-semibold text-bad hover:underline" onClick={() => setF({ ...EMPTY_FILTERS, due: "atrasadas" })}>{lateCount} atrasada{lateCount > 1 ? "s" : ""}</button></>}
           </p>
@@ -162,8 +177,7 @@ function Demandas() {
       </div>
 
       {/* Barra de filtros: atalhos sempre visíveis; o resto no painel */}
-      <input className="field mt-6 h-10 py-0 sm:hidden" placeholder="Buscar demanda" value={f.q} onChange={(e) => setF({ ...f, q: e.target.value })} aria-label="Buscar demanda" />
-      <div className="-mx-4 mt-3 flex items-center gap-2 overflow-x-auto px-4 pb-1 sm:mx-0 sm:mt-6 sm:flex-wrap sm:overflow-visible sm:px-0" style={{ scrollbarWidth: "none" }}>
+      <div className="-mx-4 mt-4 flex items-center gap-2 overflow-x-auto px-4 pb-1 sm:mx-0 sm:mt-6 sm:flex-wrap sm:overflow-visible sm:px-0" style={{ scrollbarWidth: "none" }}>
         <input className="field hidden h-10 w-56 py-0 sm:block" placeholder="Buscar demanda" value={f.q} onChange={(e) => setF({ ...f, q: e.target.value })} aria-label="Buscar demanda" />
         <button className="btn h-10 shrink-0" onClick={() => setPanel(true)} aria-haspopup="dialog">
           <svg viewBox="0 0 24 24" className="size-4" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><path d="M3 5h18l-7 8v6l-4-2v-4z" /></svg>
@@ -184,27 +198,46 @@ function Demandas() {
       <ActiveChips b={b} f={f} setF={setF} />
       {err && <p className="mt-3 text-sm text-bad" role="alert">{err}</p>}
 
-      {view === "quadro" && (
-        <nav className="-mx-4 mt-4 flex gap-1.5 overflow-x-auto px-4 sm:hidden" aria-label="Ir para coluna" style={{ scrollbarWidth: "none" }}>
-          {b.columns.map((c) => {
-            const k = shown.filter((t) => t.column_id === c.id).length;
-            return (
-              <button key={c.id} className="flex shrink-0 items-center gap-1.5 rounded-full border border-line bg-raised px-3 py-1.5 text-xs font-semibold"
-                onClick={() => document.querySelector(`[data-drop="col:${c.id}"]`)?.scrollIntoView({ behavior: "smooth", inline: "start", block: "nearest" })}>
-                <span className="size-2 rounded-full" style={{ background: c.color }} />{c.name}<span className="num text-mute">{k}</span>
-              </button>
-            );
-          })}
-        </nav>
+      {view === "quadro" && active && (
+        <div className="sticky top-14 z-10 -mx-4 mt-3 border-b border-line bg-[#0f0d0c]/95 backdrop-blur-md sm:hidden">
+          <nav className="flex overflow-x-auto px-2" role="tablist" aria-label="Colunas" style={{ scrollbarWidth: "none" }}>
+            {b.columns.map((c) => {
+              const k = shown.filter((t) => t.column_id === c.id).length;
+              const on = c.id === active.id;
+              return (
+                <button key={c.id} role="tab" aria-selected={on}
+                  ref={(el) => { if (on && el) el.scrollIntoView({ block: "nearest", inline: "nearest" }); }}
+                  onClick={() => setMcol(c.id)}
+                  className={`relative flex shrink-0 items-center gap-1.5 px-3 py-3 text-sm font-bold ${on ? "text-ink" : "text-mute"}`}>
+                  <span className="size-2 rounded-full" style={{ background: c.color }} />{c.name}
+                  <span className={`num rounded-full px-1.5 text-xs ${on ? "bg-paper text-ink" : "text-mute"}`}>{k}</span>
+                  {on && <span className="absolute inset-x-2 bottom-0 h-0.5 rounded-full" style={{ background: c.color }} />}
+                </button>
+              );
+            })}
+          </nav>
+        </div>
+      )}
+      {view === "quadro" && active && (
+        <div className="mt-3 grid gap-2 pb-24 sm:hidden">
+          {activeList.map((t) => (
+            <Card key={t.id} t={t} b={b} dragging={false} onOpen={() => open(t.id)} onMove={() => setMoving(t)} done={doneCols.has(t.column_id)} />
+          ))}
+          {activeList.length === 0 && (
+            <p className="rounded-xl border border-dashed border-line p-6 text-center text-sm text-mute">
+              {n > 0 ? "Nada nesta coluna com esse filtro." : active.role === "cliente" ? "Quando uma entrega for enviada, os posts aparecem aqui." : active.role === "ajuste" ? "Pedidos de ajuste do cliente caem aqui sozinhos." : active.role === "concluido" ? "O que o cliente aprovar vem para cá." : "Nada aqui. Toque em + para criar."}
+            </p>
+          )}
+        </div>
       )}
       {view === "quadro" ? (
-        <div data-board className="-mx-4 mt-3 flex sm:mt-6 snap-x snap-mandatory gap-3 overflow-x-auto px-4 pb-6 sm:snap-none" style={{ scrollbarWidth: "thin" }}>
+        <div data-board className="-mx-4 mt-6 hidden gap-3 overflow-x-auto px-4 pb-6 sm:flex" style={{ scrollbarWidth: "thin" }}>
           {b.columns.map((c) => {
             const list = shown.filter((t) => t.column_id === c.id).sort(byPosition);
             const over = drag?.over === `col:${c.id}`;
             return (
               <section key={c.id} data-drop={`col:${c.id}`} aria-label={c.name}
-                className={`flex w-[84vw] shrink-0 snap-start flex-col rounded-2xl border bg-card/60 sm:w-[288px] ${over ? "border-accent" : "border-line"}`}>
+                className={`flex w-[288px] shrink-0 flex-col rounded-2xl border bg-card/60 ${over ? "border-accent" : "border-line"}`}>
                 <header className="flex items-center gap-2 px-3 pb-2 pt-3">
                   <span className="size-2.5 rounded-full" style={{ background: c.color }} />
                   <h2 className="min-w-0 flex-1 truncate text-sm font-extrabold">{c.name}</h2>
@@ -237,6 +270,31 @@ function Demandas() {
           style={{ left: drag.x, top: drag.y }}>{drag.label}</div>
       )}
 
+      {view === "quadro" && (
+        <button onClick={() => setCreating(true)} aria-label="Nova demanda"
+          className="fixed bottom-[max(1.25rem,env(safe-area-inset-bottom))] right-5 z-30 grid size-14 place-items-center rounded-full bg-accent text-3xl font-light text-[#120c06] shadow-xl shadow-black/50 active:scale-95 sm:hidden">+</button>
+      )}
+      {creating && active && (
+        <NewTask b={b} col={active.id} onClose={() => setCreating(false)}
+          onCreate={async (title, col) => { setCreating(false); setMcol(col); const id = await quickAdd(col, title); if (id) open(id); }} />
+      )}
+      {moving && (
+        <Sheet title="Mover para" onClose={() => setMoving(null)}>
+          <p className="mb-3 truncate text-sm text-mute">{moving.title}</p>
+          <div className="grid gap-1.5">
+            {b.columns.map((c) => (
+              <button key={c.id} disabled={c.id === moving.column_id}
+                onClick={() => { moveTo(moving, c.id); setMoving(null); }}
+                className="flex min-h-12 items-center gap-3 rounded-xl border border-line bg-raised px-4 text-left font-semibold disabled:opacity-50">
+                <span className="size-3 rounded-full" style={{ background: c.color }} />
+                <span className="flex-1">{c.name}</span>
+                {c.id === moving.column_id && <span className="text-xs text-mute">aqui agora</span>}
+                {c.role && moving.post_id && c.id !== moving.column_id && <span className="text-xs text-mute">o cliente move sozinho</span>}
+              </button>
+            ))}
+          </div>
+        </Sheet>
+      )}
       {panel && (
         <FilterPanel b={b} f={f} setF={setF} toggle={toggle} onClose={() => setPanel(false)}
           onSave={(name) => { const nv = [...views.filter((v) => v.name !== name), { name, f }]; setViews(nv); store(`demandas:views:${b.me}`, { v: nv }); }} />
@@ -259,6 +317,7 @@ function Pill({ on, onClick, children }: { on: boolean; onClick: () => void; chi
 
 function ActiveChips({ b, f, setF }: { b: Board; f: Filters; setF: (f: Filters) => void }) {
   const chips: { k: string; text: string; color?: string; off: () => void }[] = [];
+  if (f.q.trim()) chips.push({ k: "q", text: `“${f.q.trim()}”`, off: () => setF({ ...f, q: "" }) });
   f.people.forEach((p) => chips.push({ k: "p" + p, text: p === "none" ? "Sem responsável" : p === b.me ? "Eu" : memberName(b.members.find((m) => m.user_id === p)), off: () => setF({ ...f, people: f.people.filter((x) => x !== p) }) }));
   f.clients.forEach((c) => { const cl = b.clients.find((x) => x.id === c); chips.push({ k: "c" + c, text: c === "none" ? "Sem cliente" : cl?.name || "Cliente", color: cl?.color, off: () => setF({ ...f, clients: f.clients.filter((x) => x !== c) }) }); });
   f.labels.forEach((l) => { const lb = b.labels.find((x) => x.id === l); if (lb) chips.push({ k: "l" + l, text: lb.name, color: lb.color, off: () => setF({ ...f, labels: f.labels.filter((x) => x !== l) }) }); });
@@ -277,16 +336,24 @@ function ActiveChips({ b, f, setF }: { b: Board; f: Filters; setF: (f: Filters) 
   );
 }
 
-function Card({ t, b, onOpen, handle, dragging, done }: { t: Task; b: Board; onOpen: () => void; handle: (e: React.PointerEvent) => void; dragging: boolean; done: boolean }) {
+function Card({ t, b, onOpen, handle, onMove, dragging, done }: {
+  t: Task; b: Board; onOpen: () => void; handle?: (e: React.PointerEvent) => void; onMove?: () => void; dragging: boolean; done: boolean;
+}) {
   const client = b.clients.find((c) => c.id === t.client_id);
   const labels = t.task_labels.map((l) => b.labels.find((x) => x.id === l.label_id)).filter(Boolean) as Label[];
   const who = t.task_assignees.map((a) => b.members.find((m) => m.user_id === a.user_id)).filter(Boolean) as Member[];
   const late = !done && isLate(t);
   const ck = t.task_checklist;
   const ckDone = ck.filter((x) => x.done).length;
+  const cover = t.post ? coverOf(t.post) : null;
+  const inClient = b.columns.find((c) => c.id === t.column_id)?.role === "cliente";
+  const chip = t.post && (t.post.approval !== "pendente" || inClient) ? APPROVAL_CHIP[t.post.approval] : null;
   return (
     <article data-card={t.id} className={`group relative rounded-xl border border-line bg-raised transition ${dragging ? "opacity-40" : "hover:border-mute/60"}`}>
-      <button className="block w-full p-3 pr-9 text-left" onClick={onOpen}>
+      <button className="flex w-full gap-3 p-3 pr-11 text-left" onClick={onOpen}>
+        {cover && <span className="h-[72px] w-14 shrink-0 overflow-hidden rounded-md bg-paper"><img src={thumb(cover, 160)} alt="" loading="lazy" className="size-full object-cover" referrerPolicy="no-referrer" /></span>}
+        <span className="block min-w-0 flex-1">
+        {chip && <span className={`chip mb-1.5 ${chip.cls}`}>{chip.text}</span>}
         {labels.length > 0 && (
           <span className="mb-2 flex flex-wrap gap-1">
             {labels.map((l) => <span key={l.id} className="rounded px-1.5 py-0.5 text-[11px] font-bold leading-none" style={{ background: l.color + "26", color: l.color }}>{l.name}</span>)}
@@ -310,11 +377,17 @@ function Card({ t, b, onOpen, handle, dragging, done }: { t: Task; b: Board; onO
             ))}
           </span>
         </span>
+        </span>
       </button>
-      <span onPointerDown={handle} role="button" aria-label={`Arrastar ${t.title}`} title="Arrastar"
+      {onMove ? (
+        <button onClick={onMove} aria-label={`Mover ${t.title}`}
+          className="absolute right-1 top-1 grid size-10 place-items-center rounded-lg text-mute active:bg-paper">
+          <svg viewBox="0 0 24 24" className="size-5" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6" /></svg>
+        </button>
+      ) : handle && <span onPointerDown={handle} role="button" aria-label={`Arrastar ${t.title}`} title="Arrastar"
         className="absolute right-1 top-1 grid size-8 cursor-grab touch-none place-items-center rounded-md text-mute/70 hover:bg-paper hover:text-ink active:cursor-grabbing">
         <svg viewBox="0 0 24 24" className="size-4" fill="currentColor" aria-hidden="true"><circle cx="9" cy="6" r="1.6" /><circle cx="15" cy="6" r="1.6" /><circle cx="9" cy="12" r="1.6" /><circle cx="15" cy="12" r="1.6" /><circle cx="9" cy="18" r="1.6" /><circle cx="15" cy="18" r="1.6" /></svg>
-      </span>
+      </span>}
     </article>
   );
 }
@@ -347,6 +420,7 @@ function FilterPanel({ b, f, setF, toggle, onClose, onSave }: {
   return (
     <Sheet title="Filtros" onClose={onClose}>
       <div className="grid gap-5">
+        <input className="field sm:hidden" placeholder="Buscar demanda" value={f.q} onChange={(e) => setF({ ...f, q: e.target.value })} aria-label="Buscar demanda" />
         <fieldset>
           <legend className="label">Responsável</legend>
           <div className="flex flex-wrap gap-2">
@@ -413,3 +487,27 @@ export default function Page() {
 
 const BoardIcon = () => <svg viewBox="0 0 24 24" className="size-4" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><rect x="3" y="4" width="5" height="16" rx="1.5" /><rect x="10" y="4" width="5" height="10" rx="1.5" /><rect x="17" y="4" width="4" height="13" rx="1.5" /></svg>;
 const CalIcon = () => <svg viewBox="0 0 24 24" className="size-4" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="2" /><path d="M3 10h18M8 3v4M16 3v4" /></svg>;
+
+function NewTask({ b, col, onClose, onCreate }: { b: Board; col: string; onClose: () => void; onCreate: (title: string, col: string) => void }) {
+  const [title, setTitle] = useState("");
+  const [c, setC] = useState(b.columns.find((x) => x.id === col && !x.role)?.id || b.columns.find((x) => !x.role)?.id || col);
+  return (
+    <Sheet title="Nova demanda" onClose={onClose}>
+      <form className="grid gap-4" onSubmit={(e) => { e.preventDefault(); if (title.trim()) onCreate(title, c); }}>
+        <textarea autoFocus className="field min-h-24 resize-none" placeholder="O que precisa ser feito?" maxLength={200} value={title} onChange={(e) => setTitle(e.target.value)} aria-label="Título" />
+        <fieldset>
+          <legend className="label">Coluna</legend>
+          <div className="flex flex-wrap gap-1.5">
+            {b.columns.filter((x) => !x.role).map((x) => (
+              <button type="button" key={x.id} onClick={() => setC(x.id)} aria-pressed={c === x.id}
+                className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-2 text-sm font-semibold ${c === x.id ? "border-accent bg-accent/15" : "border-line text-mute"}`}>
+                <span className="size-2 rounded-full" style={{ background: x.color }} />{x.name}
+              </button>
+            ))}
+          </div>
+        </fieldset>
+        <button className="btn-pri min-h-12" disabled={!title.trim()}>Criar e abrir</button>
+      </form>
+    </Sheet>
+  );
+}

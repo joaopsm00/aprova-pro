@@ -22,7 +22,17 @@ export type Task = {
   task_assignees: { user_id: string }[];
   task_labels: { label_id: string }[];
   task_checklist: { id: string; done: boolean }[];
+  post?: TaskPost | null;
 };
+export type TaskPost = {
+  kind: "reels" | "estatico" | "carrossel"; number: number; cover_id: string | null; video_id: string | null;
+  media: { id: string; name: string }[]; approval: "pendente" | "aprovado" | "ajuste"; approval_note: string | null; delivery_id: string; scheduled_at: string | null;
+};
+export const APPROVAL_CHIP = {
+  pendente: { text: "Aguardando cliente", cls: "bg-accent/15 text-accent" },
+  ajuste: { text: "Cliente pediu ajuste", cls: "bg-warn/15 text-warn" },
+  aprovado: { text: "Aprovado", cls: "bg-ok/15 text-ok" },
+} as const;
 
 export type ClientLite = { id: string; name: string; color: string; avatar_url: string | null };
 export type Board = {
@@ -30,7 +40,7 @@ export type Board = {
 };
 
 export const TASK_SELECT =
-  "id,column_id,client_id,post_id,title,description,priority,due_at,due_has_time,position,created_at,completed_at,task_assignees(user_id),task_labels(label_id),task_checklist(id,done)";
+  "id,column_id,client_id,post_id,title,description,priority,due_at,due_has_time,position,created_at,completed_at,task_assignees(user_id),task_labels(label_id),task_checklist(id,done),post:posts(kind,number,cover_id,video_id,media,approval,approval_note,delivery_id,scheduled_at)";
 
 export const PRIORITIES = [
   { v: 0, label: "Baixa", cls: "text-mute" },
