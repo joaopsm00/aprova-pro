@@ -296,8 +296,8 @@ function Card({ t, b, onOpen, handle, dragging, done }: { t: Task; b: Board; onO
           {t.priority >= 2 && <span className={`mr-1 ${PRIORITIES[t.priority].cls}`} title={`Prioridade ${PRIORITIES[t.priority].label}`}>{t.priority === 3 ? "‼" : "!"}</span>}
           {t.title}
         </span>
-        <span className="mt-2.5 flex items-center gap-2 text-xs text-mute">
-          {client && <span className="flex min-w-0 items-center gap-1.5"><Avatar name={client.name} color={client.color} url={client.avatar_url} className="size-4 text-[9px]" /><span className="truncate">{client.name}</span></span>}
+        <span className="mt-2.5 flex flex-wrap items-center gap-x-2 gap-y-1.5 text-xs text-mute">
+          {client && <span className="flex min-w-[5.5rem] max-w-full flex-1 items-center gap-1.5"><Avatar name={client.name} color={client.color} url={client.avatar_url} className="size-4 text-[9px]" /><span className="truncate">{client.name}</span></span>}
           {t.due_at && (
             <span className={`num shrink-0 rounded px-1.5 py-0.5 font-semibold ${late ? "bg-bad/15 text-bad" : "bg-paper"}`}>
               {fmtDate(t.due_at)}{t.due_has_time ? ` ${fmtTime(t.due_at)}` : ""}
