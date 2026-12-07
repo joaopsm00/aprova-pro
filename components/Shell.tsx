@@ -12,6 +12,10 @@ type Toast = { id: string; text: string; sub: string; href: string; tone: "view"
 
 export function eventText(kind: string, name: string | null, client: string, title: string, detail: string | null) {
   const who = name || "O cliente";
+  if (kind === "plan_approve_all") return { text: `${who} aprovou o cronograma`, sub: `${client} · ${title}${detail ? ` · ${detail}` : ""}`, tone: "ok" as const };
+  if (kind === "plan_approve") return { text: `${who} aprovou no cronograma: ${detail || "um item"}`, sub: `${client} · ${title}`, tone: "ok" as const };
+  if (kind === "plan_adjust") return { text: `${who} pediu ajuste no cronograma`, sub: `${client} · ${detail || title}`, tone: "adj" as const };
+  if (kind === "plan_undo") return { text: `${who} desfez no cronograma: ${detail || "um item"}`, sub: `${client} · ${title}`, tone: "adj" as const };
   if (kind === "view") return { text: `${who} abriu a entrega`, sub: `${client} · ${title}`, tone: "view" as const };
   if (kind === "approve_all") return { text: `${who} aprovou o planejamento`, sub: `${client} · ${title}${detail ? ` · ${detail}` : ""}`, tone: "ok" as const };
   if (kind === "undo") return { text: `${who} desfez: ${detail || "um post"}`, sub: `${client} · ${title}`, tone: "adj" as const };

@@ -16,6 +16,7 @@ export type Client = {
   avatar_url: string | null;
   notes: string | null;
   archived: boolean;
+  plan_approval?: boolean;
 };
 
 export type Overview = Client & {
@@ -43,6 +44,8 @@ export type Post = {
   posted: boolean;
   approval: "pendente" | "aprovado" | "ajuste";
   approval_note: string | null;
+  plan_approval?: "pendente" | "aprovado" | "ajuste";
+  plan_note?: string | null;
   pins?: string[];
   auto_publish?: boolean;
   publishing_at?: string | null;
@@ -66,6 +69,10 @@ export type Delivery = {
   sent_at: string | null;
   approved_at?: string | null;
   approved_by?: string | null;
+  plan_status?: "rascunho" | "enviado" | "aprovado" | "dispensado";
+  plan_sent_at?: string | null;
+  plan_approved_at?: string | null;
+  plan_approved_by?: string | null;
 };
 
 export type Agency = { id: number; name: string; logo_url: string | null; accent: string; reminders: string };

@@ -4,6 +4,8 @@ import Sheet from "@/components/Sheet";
 import { supabase } from "@/lib/supabase";
 import { SWATCHES, type Board, type Label, type LabelGroup } from "@/lib/tasks";
 
+const KINDS = [["reels", "Reels"], ["carrossel", "Carrossel"], ["estatico", "Estático"]] as const;
+
 const ROLE_HINT: Record<string, string> = {
   cliente: "Demandas aqui estão com o cliente para aprovar",
   ajuste: "O cliente pediu ajuste",
@@ -49,7 +51,7 @@ function Columns({ b, run }: { b: Board; run: Run }) {
   };
   return (
     <>
-      <p className="mb-3 text-sm text-mute">As colunas com cadeado são usadas pelas automações da aprovação: dá para renomear, mudar a cor e a ordem, mas não apagar.</p>
+      <p className="mb-3 text-sm text-mute">As colunas com cadeado são usadas pelas automações da aprovação: dá para renomear, mudar a cor e a ordem, mas não apagar. Nas outras, escolha onde cada formato começa (ex.: reels em Gravação, carrossel em Design). Se um formato não começar em nenhuma, vai para a primeira coluna.</p>
       <ul className="grid gap-2">
         {cols.map((c, i) => (
           <li key={c.id} className="rounded-xl border border-line p-2.5">
@@ -61,7 +63,19 @@ function Columns({ b, run }: { b: Board; run: Run }) {
               {c.role ? <span className="grid size-9 place-items-center text-mute" title="Usada pelas automações">🔒</span>
                 : <button className="btn size-9 px-0 hover:border-bad hover:text-bad" onClick={() => run(supabase.from("task_columns").delete().eq("id", c.id))} aria-label={`Apagar ${c.name}`}>✕</button>}
             </div>
-            {c.role && <p className="mt-1.5 pl-1 text-xs text-mute">{ROLE_HINT[c.role]}</p>}
+            {c.role ? <p className="mt-1.5 pl-1 text-xs text-mute">{ROLE_HINT[c.role]}</p> : (
+              <div className="mt-2 flex flex-wrap items-center gap-1.5 pl-1">
+                <span className="text-xs text-mute">Posts que começam aqui:</span>
+                {KINDS.map(([k, label]) => {
+                  const on = (c.start_kinds || []).includes(k);
+                  return (
+                    <button key={k} aria-pressed={on}
+                      onClick={() => run(supabase.from("task_columns").update({ start_kinds: on ? (c.start_kinds || []).filter((x) => x !== k) : [...(c.start_kinds || []), k] }).eq("id", c.id))}
+                      className={`rounded-full border px-2.5 py-1 text-xs font-semibold ${on ? "border-accent bg-accent/15 text-ink" : "border-line text-mute hover:text-ink"}`}>{label}</button>
+                  );
+                })}
+              </div>
+            )}
           </li>
         ))}
       </ul>

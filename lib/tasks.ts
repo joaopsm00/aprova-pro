@@ -1,7 +1,7 @@
 // Demandas: tipos, filtros e ordenação. Sem dependência de tela, para dar para testar.
 
 export type ColumnRole = "cliente" | "ajuste" | "concluido" | null;
-export type Column = { id: string; name: string; color: string; position: number; role: ColumnRole };
+export type Column = { id: string; name: string; color: string; position: number; role: ColumnRole; start_kinds?: string[] };
 export type LabelGroup = { id: string; name: string; position: number; exclusive: boolean };
 export type Label = { id: string; group_id: string | null; name: string; color: string; position: number };
 export type Member = { user_id: string; email: string; name: string | null };
@@ -11,6 +11,7 @@ export type Task = {
   column_id: string;
   client_id: string | null;
   post_id: string | null;
+  delivery_id?: string | null;
   title: string;
   description: string | null;
   priority: number;
@@ -40,7 +41,7 @@ export type Board = {
 };
 
 export const TASK_SELECT =
-  "id,column_id,client_id,post_id,title,description,priority,due_at,due_has_time,position,created_at,completed_at,task_assignees(user_id),task_labels(label_id),task_checklist(id,done),post:posts(kind,number,cover_id,video_id,media,approval,approval_note,delivery_id,scheduled_at)";
+  "id,column_id,client_id,post_id,delivery_id,title,description,priority,due_at,due_has_time,position,created_at,completed_at,task_assignees(user_id),task_labels(label_id),task_checklist(id,done),post:posts(kind,number,cover_id,video_id,media,approval,approval_note,delivery_id,scheduled_at)";
 
 export const PRIORITIES = [
   { v: 0, label: "Baixa", cls: "text-mute" },

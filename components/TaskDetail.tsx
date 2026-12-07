@@ -118,6 +118,12 @@ export default function TaskDetail({ task, b, onClose, onChanged }: { task: Task
             value={t.title} aria-label="Título"
             onChange={(e) => setT({ ...t, title: e.target.value })}
             onBlur={() => { const v = t.title.trim(); if (v && v !== task.title) save({ title: v }); else setT({ ...t, title: task.title }); }} />
+      {t.delivery_id && !t.post && (
+        <Link href={`/entregas/${t.delivery_id}`} className="mb-5 flex items-center justify-between gap-3 rounded-xl border border-line bg-raised p-3 hover:border-mute/60">
+          <span className="text-sm"><b>Cronograma da entrega</b><span className="block text-xs text-mute">O card anda sozinho conforme o cliente responde</span></span>
+          <span className="shrink-0 text-sm font-semibold text-accent">Abrir →</span>
+        </Link>
+      )}
       {t.post && (() => {
         const p = t.post!, cv = coverOf(p), chip = APPROVAL_CHIP[p.approval];
         return (

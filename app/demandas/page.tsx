@@ -44,7 +44,7 @@ function Demandas() {
   const load = useCallback(async () => {
     const { data: u } = await supabase.auth.getUser();
     const [c, g, l, m, cl, t, p] = await Promise.all([
-      supabase.from("task_columns").select("id,name,color,position,role").order("position"),
+      supabase.from("task_columns").select("id,name,color,position,role,start_kinds").order("position"),
       supabase.from("label_groups").select("id,name,position,exclusive").order("position"),
       supabase.from("labels").select("id,group_id,name,color,position").order("position"),
       supabase.from("members").select("user_id,email,name").order("created_at"),
