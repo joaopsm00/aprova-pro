@@ -98,7 +98,7 @@ export default function Shell({ children }: { children: React.ReactNode }) {
       <header className="sticky top-0 z-20 border-b border-line bg-[#0f0d0c]/85 backdrop-blur-md">
         <div className="mx-auto flex h-14 max-w-6xl items-center gap-x-5 px-4 sm:gap-x-8">
           <Link href="/" aria-label="AprovaPost" className="shrink-0"><span className="sm:hidden"><Mark className="size-7" /></span><span className="hidden sm:inline"><Logo size="size-7" /></span></Link>
-          <nav className="flex h-full gap-4 sm:gap-6" aria-label="Seções">
+          <nav className="flex h-full min-w-0 gap-4 overflow-x-auto whitespace-nowrap [scrollbar-width:none] sm:gap-6" aria-label="Seções">
             {nav.map((n) => {
               const on = n.href === "/" ? path === "/" || path.startsWith("/clientes") || path.startsWith("/entregas") : path.startsWith(n.href);
               return (
