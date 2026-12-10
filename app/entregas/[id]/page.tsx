@@ -6,6 +6,8 @@ import Shell, { eventText } from "@/components/Shell";
 import DeleteButton from "@/components/Confirm";
 import ImportCronograma from "@/components/ImportCronograma";
 import PlanBar from "@/components/PlanBar";
+import DeliverySteps from "@/components/DeliverySteps";
+import { currentStep, deliverySteps, type StepKey } from "@/lib/etapas";
 import MentionBox, { CommentText } from "@/components/MentionBox";
 import type { Mentionable } from "@/lib/mentions";
 import { relTime as relT } from "@/lib/dates";
@@ -40,6 +42,7 @@ function Editor() {
   const [adding, setAdding] = useState(false);
   const [agencyRem, setAgencyRem] = useState("");
   const [agencyRounds, setAgencyRounds] = useState<number | null>(null);
+  const [cards, setCards] = useState<{ id: string; post_id: string | null; delivery_id: string | null }[]>([]);
   const [team, setTeam] = useState<{ me: string; members: Mentionable[] }>({ me: "", members: [] });
   const [events, setEvents] = useState<{ id: string; kind: string; name: string | null; detail: string | null; created_at: string }[]>([]);
   const pending = useRef<Record<string, Partial<Post>>>({});
@@ -98,6 +101,17 @@ function Editor() {
     setPosts((ps) => ps.map((x) => (x.id === p.id ? { ...x, approval: "pendente", approval_note: null, changed_after_approval: false } : x)));
     if (d?.status === "aprovado") await saveDelivery({ status: "enviado", approved_at: null });
   };
+  // cards em Demandas ligados a esta entrega: o do cronograma e um de produção por post
+  const loadCards = async () => {
+    const { data: ps } = await supabase.from("posts").select("id").eq("delivery_id", id);
+    const ids = ((ps as { id: string }[]) || []).map((x) => x.id);
+    const [a, b] = await Promise.all([
+      supabase.from("tasks").select("id,post_id,delivery_id").eq("delivery_id", id),
+      ids.length ? supabase.from("tasks").select("id,post_id,delivery_id").in("post_id", ids) : Promise.resolve({ data: [] }),
+    ]);
+    setCards([...((a.data as typeof cards) || []), ...((b.data as typeof cards) || [])]);
+  };
+  useEffect(() => { loadCards(); }, [id, d?.plan_status]); // eslint-disable-line react-hooks/exhaustive-deps
   const patchPost = (pid: string, patch: Partial<Post>) => {
     const resort = "scheduled_at" in patch;
     setPosts((ps) => {
@@ -322,24 +336,43 @@ function Editor() {
   const unscheduled = posts.filter((p) => !p.scheduled_at).length;
 
   if (!d || !c) return <p className="text-mute">Carregando…</p>;
+  const steps = deliverySteps(d, posts);
+  const now = currentStep(steps);
+  const go = (k: StepKey) => document.getElementById(`etapa-${k === "final" || k === "publicacao" ? "envio" : k}`)?.scrollIntoView({ behavior: "smooth", block: "start" });
+  const planOpen = d.plan_status === "rascunho" || d.plan_status === "enviado";
+  const approvedN = posts.filter((p) => p.approval === "aprovado").length;
+  const adjustN = posts.filter((p) => p.approval === "ajuste").length;
+  const reloadPosts = async () => { const { data } = await supabase.from("posts").select("*").eq("delivery_id", id); setPosts(((data as Post[]) || []).sort(sortPosts)); loadCards(); };
+  const planCard = cards.find((t) => t.delivery_id === id);
+  const postCards = cards.filter((t) => t.post_id);
+  const cardOf = (pid: string) => postCards.find((t) => t.post_id === pid)?.id;
+
   return (
     <>
       <Link href={`/clientes/${c.id}`} className="text-sm font-semibold text-mute hover:text-ink">← {c.name}</Link>
       <div className="mt-3 flex flex-wrap items-center gap-3">
         <input aria-label="Título da entrega" className="title-wide min-w-0 flex-1 bg-transparent text-[clamp(30px,4.4vw,44px)] outline-none focus:underline focus:decoration-accent" value={d.title}
           onChange={(e) => setD({ ...d, title: e.target.value })} onBlur={(e) => saveDelivery({ title: e.target.value })} />
-        <select aria-label="Situação" className="field w-auto" value={d.status} onChange={(e) => saveDelivery({ status: e.target.value as Delivery["status"] })}>
-          <option value="rascunho">Rascunho</option><option value="enviado">Enviado</option><option value="aprovado">Aprovado</option>
-        </select>
-        <DeleteButton title={`Apagar a entrega ${d.title}?`} detail="Apaga a entrega e os posts dela. O link enviado ao cliente para de funcionar. Os arquivos no Drive não são tocados." onConfirm={delDelivery} />
-        <button className="btn" onClick={saveAll} disabled={saving === "saving"}>{saving === "saving" ? "Salvando…" : "Salvar"}</button>
+        <span className={`text-sm font-semibold ${saving === "error" ? "text-bad" : dirty ? "text-warn" : "text-ok"}`} aria-live="polite">
+          {saving === "error" ? "Não salvou" : saving === "saving" ? "Salvando…" : dirty ? "Alterações não salvas" : "Tudo salvo ✓"}
+        </span>
+        {(dirty || saving === "error") && <button className="btn" onClick={saveAll} disabled={saving === "saving"}>Salvar</button>}
         <a className="btn" href={`/p/${d.public_token}`} target="_blank" rel="noopener" onClick={() => { flush(); }}>Ver como o cliente</a>
-        <button className="btn-pri" onClick={send}>{copied ? "Link copiado ✓" : d.status === "rascunho" ? "Enviar e copiar link" : "Copiar link do cliente"}</button>
+        <details className="relative">
+          <summary className="btn cursor-pointer list-none" aria-label="Mais opções">⋯</summary>
+          <div className="card absolute right-0 z-20 mt-1 grid w-64 gap-3 p-3 shadow-lg">
+            <label className="text-xs font-semibold text-mute">Situação da aprovação final
+              <select aria-label="Situação" className="field mt-1" value={d.status} onChange={(e) => saveDelivery({ status: e.target.value as Delivery["status"] })}>
+                <option value="rascunho">Rascunho</option><option value="enviado">Enviado</option><option value="aprovado">Aprovado</option>
+              </select>
+            </label>
+            <DeleteButton title={`Apagar a entrega ${d.title}?`} detail="Apaga a entrega e os posts dela. O link enviado ao cliente para de funcionar. Os arquivos no Drive não são tocados." onConfirm={delDelivery} />
+          </div>
+        </details>
       </div>
-      <p className={`mt-1 text-sm font-semibold ${saving === "error" ? "text-bad" : dirty ? "text-warn" : "text-ok"}`} aria-live="polite">
-        {saving === "error" ? "Não consegui salvar. Confira a internet e clique em Salvar de novo." : saving === "saving" ? "Salvando…" : dirty ? "Alterações não salvas" : saving === "saved" ? "Tudo salvo ✓" : "Tudo salvo"}
-      </p>
-      {(d.status !== "rascunho" || d.plan_status === "enviado" || d.plan_status === "aprovado") && <p className="mt-2 break-all text-sm text-mute">Link do cliente: <a className="font-semibold text-ink underline" href={link} target="_blank" rel="noopener">{link}</a></p>}
+      {saving === "error" && <p className="mt-1 text-sm text-bad">Não consegui salvar. Confira a internet e clique em Salvar de novo.</p>}
+
+      <DeliverySteps steps={steps} onGo={go} />
 
       {events.length > 0 && (
         <details className="card mt-4 p-4">
@@ -355,13 +388,31 @@ function Editor() {
         </details>
       )}
 
-      <PlanBar d={d} posts={posts} link={link} onDelivery={saveDelivery}
-        onPosts={async () => { const { data } = await supabase.from("posts").select("*").eq("delivery_id", id); setPosts(((data as Post[]) || []).sort(sortPosts)); }} />
+      {/* Etapa 1: cronograma (texto dos posts) */}
+      <div id="etapa-cronograma" className="scroll-mt-20">
+        <PlanBar d={d} posts={posts} link={link} onDelivery={saveDelivery} onPosts={reloadPosts} />
+        <p className="mt-2 text-sm text-mute">
+          {planCard && <>Em Demandas: <Link className="font-semibold text-ink underline" href={`/demandas?d=${planCard.id}`}>card “Cronograma”</Link> (anda sozinho conforme o cliente responde). </>}
+          {postCards.length > 0
+            ? <><b className="text-ink">{postCards.length} de {posts.length} posts</b> já viraram card de produção · <Link className="font-semibold text-ink underline" href="/demandas">ver no quadro</Link></>
+            : posts.length > 0 && planOpen ? <>Os cards de produção de cada post nascem em Demandas quando o cliente aprovar o cronograma.</> : null}
+        </p>
+        {(planOpen || !posts.length) && (
+          <ImportCronograma deliveryId={id} clientId={c.id} title={d.title} posts={posts} beforeApply={flush} onDone={reloadPosts} />
+        )}
+      </div>
 
-      {/* 1. Pastas */}
-      <section className="card mt-6 p-5">
-        <h2 className="text-lg font-bold">1. Pastas do Drive</h2>
-        <p className="text-sm text-mute">Cole os links. Vídeos e capas casam pelo número (1.mp4 + 1.png = REELS 1). Em Conteúdos, imagem solta vira estático e subpasta vira carrossel; também vale separar em pastas CARROSSEIS (uma subpasta por carrossel) e ESTATICOS. Lâminas soltas com nome "Carrossel 1 - 2" entram no CARROSSEL 1.</p>
+      {/* Etapa 2: arquivos do Drive */}
+      <details id="etapa-producao" className="card group mt-6 scroll-mt-20 p-5" open={!planOpen || Object.values(folders).some(Boolean) || undefined}>
+        <summary className="flex cursor-pointer list-none flex-wrap items-center justify-between gap-2">
+          <span>
+            <span className="block text-xs font-semibold text-accent">Etapa 2 · Produção</span>
+            <span className="text-lg font-bold">Arquivos do Drive</span>
+            {planOpen && <span className="block text-sm text-mute">Normalmente vem depois que o cliente aprova o cronograma.</span>}
+          </span>
+          <span className="text-sm font-semibold text-mute group-open:hidden">Abrir</span>
+        </summary>
+        <p className="mt-3 text-sm text-mute">Cole os links. Vídeos e capas casam pelo número (1.mp4 + 1.png = REELS 1). Em Conteúdos, imagem solta vira estático e subpasta vira carrossel; também vale separar em pastas CARROSSEIS (uma subpasta por carrossel) e ESTATICOS. Lâminas soltas com nome "Carrossel 1 - 2" entram no CARROSSEL 1.</p>
         <div className="mt-4 grid gap-3 md:grid-cols-3">
           {(["videos", "capas", "conteudos"] as const).map((k) => {
             const fid = folderId(folders[k]);
@@ -376,27 +427,48 @@ function Editor() {
           })}
         </div>
         <div className="mt-4 flex flex-wrap items-center gap-3">
-          <button className="btn-pri" onClick={readDrive} disabled={sync.busy}>{sync.busy ? "Lendo…" : posts.length ? "Atualizar do Drive" : "Ler pastas e montar posts"}</button>
+          <button className="btn-pri" onClick={readDrive} disabled={sync.busy}>{sync.busy ? "Lendo…" : posts.length ? "Ler pastas e ligar arquivos" : "Ler pastas e montar posts"}</button>
           {sync.msg && <span className={`text-sm ${sync.err ? "text-bad" : "text-ink"}`}>{sync.msg}</span>}
         </div>
         {sync.notes.length > 0 && (
           <ul className="mt-3 list-disc space-y-0.5 pl-5 text-sm text-warn">{sync.notes.map((n, i) => <li key={i}>{n}</li>)}</ul>
         )}
-        {posts.length > 0 && <p className="mt-3 text-xs text-mute">Atualizar não apaga datas, títulos nem legendas: só troca os arquivos.</p>}
+        {posts.length > 0 && <p className="mt-3 text-xs text-mute">Ler de novo não apaga datas, títulos, legendas nem roteiros: só troca os arquivos.</p>}
+      </details>
+
+      {/* Etapas 3 e 4: aprovação final e publicação */}
+      <section id="etapa-envio" className={`card mt-6 scroll-mt-20 p-5 ${now === "producao" || now === "final" ? "border-accent/40" : ""}`}>
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div className="min-w-0">
+            <p className="text-xs font-semibold text-accent">Etapa 3 · Aprovação final</p>
+            <h2 className="text-lg font-bold">{d.status === "rascunho" ? "Enviar os conteúdos prontos" : d.status === "enviado" ? "Cliente aprovando os conteúdos" : "Conteúdos aprovados"}</h2>
+            <p className="mt-0.5 text-sm text-mute">
+              {d.status === "rascunho" && (planOpen ? "Primeiro o cliente aprova o cronograma. Depois, com os arquivos ligados, envie o link para a aprovação final." : "Com os arquivos ligados aos posts, envie o link. O cliente vê os vídeos e artes e aprova cada um.")}
+              {d.status === "enviado" && <><b className="text-ok">{approvedN} aprovados</b> · <b className={adjustN ? "text-bad" : "text-mute"}>{adjustN} com ajuste</b> · {posts.length - approvedN - adjustN} pendentes</>}
+              {d.status === "aprovado" && <>Tudo aprovado{d.approved_by ? ` por ${d.approved_by}` : ""}. Agende ou publique cada post na lista abaixo (etapa 4).</>}
+            </p>
+          </div>
+          {d.status === "rascunho"
+            ? <button className={planOpen ? "btn" : "btn-pri"} onClick={send}>{copied ? "Link copiado ✓" : "Enviar e copiar link"}</button>
+            : <button className="btn" onClick={send}>{copied ? "Link copiado ✓" : "Copiar link do cliente"}</button>}
+        </div>
+        {d.status !== "rascunho" && <p className="mt-2 break-all text-xs text-mute">Link: <a className="font-semibold text-ink underline" href={link} target="_blank" rel="noopener">{link}</a></p>}
+        <details className="mt-4">
+          <summary className="cursor-pointer text-sm font-semibold text-mute hover:text-ink">Lembretes que aparecem para o cliente</summary>
+          <textarea aria-label="Lembretes" className="field mt-2 min-h-28" placeholder={agencyRem} value={d.reminders ?? ""} onChange={(e) => setD({ ...d, reminders: e.target.value })} onBlur={(e) => saveDelivery({ reminders: e.target.value || null })} />
+          <p className="mt-1 text-xs text-mute">Em branco, usa o texto padrão da agência (Equipe e marca).</p>
+        </details>
       </section>
 
-      <ImportCronograma deliveryId={id} clientId={c.id} title={d.title} posts={posts} beforeApply={flush}
-        onDone={async () => { const { data: ps } = await supabase.from("posts").select("*").eq("delivery_id", id); setPosts(((ps as Post[]) || []).sort(sortPosts)); }} />
-
-      {/* 2. Posts */}
+      {/* Posts: a mesma lista serve para todas as etapas */}
       <section className="mt-8">
         <div className="flex flex-wrap items-end justify-between gap-3">
           <div>
-            <h2 className="text-lg font-bold">2. Datas e horários</h2>
+            <h2 className="text-lg font-bold">Posts do mês</h2>
             <p className="text-sm text-mute">{posts.length} posts{unscheduled ? <> · <b className="text-warn">{unscheduled} sem data</b></> : posts.length ? " · todos com data" : ""}</p>
           </div>
           <div className="relative">
-            <button className="btn" onClick={() => setAdding(!adding)}>+ Post sem arquivo</button>
+            <button className="btn" onClick={() => setAdding(!adding)}>+ Post</button>
             {adding && (
               <div className="card absolute right-0 z-10 mt-1 grid w-48 p-1 shadow-lg">
                 {(["reels", "carrossel", "estatico"] as Kind[]).map((k) => <button key={k} className="rounded-md px-3 py-2 text-left text-sm font-semibold hover:bg-paper" onClick={() => addPost(k)}>{KIND_LABEL[k]}</button>)}
@@ -405,20 +477,14 @@ function Editor() {
           </div>
         </div>
         {posts.length > 0 && <MiniCal posts={posts} />}
+        {!posts.length && <p className="card mt-4 p-5 text-sm text-mute">Nenhum post ainda. Importe o cronograma, crie em “+ Post” ou leia as pastas do Drive.</p>}
         <div className="mt-4 grid gap-3">
           {posts.map((p) => (
             <PostRow key={p.id} p={p} handle={c.handle} limit={roundLimit(c, { max_rounds: agencyRounds })}
-              onReopen={() => reopen(p)} team={team} publishing={publishingId === p.id} phase={publishingId === p.id ? publishPhase : null}
+              onReopen={() => reopen(p)} team={team} card={cardOf(p.id)} publishing={publishingId === p.id} phase={publishingId === p.id ? publishPhase : null}
               onPatch={patchPost} onDelete={delPost} onSwap={() => setSwapping(p)} onUnpin={() => unpin(p)} onPublish={() => publishNow(p)} />
           ))}
         </div>
-      </section>
-
-      {/* 3. Lembretes */}
-      <section className="card mt-8 p-5">
-        <h2 className="text-lg font-bold">3. Lembretes para o cliente</h2>
-        <textarea aria-label="Lembretes" className="field mt-3 min-h-28" placeholder={agencyRem} value={d.reminders ?? ""} onChange={(e) => setD({ ...d, reminders: e.target.value })} onBlur={(e) => saveDelivery({ reminders: e.target.value || null })} />
-        <p className="mt-1 text-xs text-mute">Em branco, usa o texto padrão da agência (Equipe e marca).</p>
       </section>
       {swapping && <SwapModal p={swapping} posts={posts} onPick={swap} onLink={setFromLink} onSlides={setSlides} slidesFromLinks={slidesFromLinks} onClose={() => setSwapping(null)} />}
 
@@ -455,7 +521,7 @@ function useRatioIssues(p: Post) {
   return issues;
 }
 
-function PostRow({ p, handle, limit, publishing, phase, onPatch, onDelete, onSwap, onUnpin, onPublish, onReopen, team }: { p: Post; handle: string | null; limit: number | null; onReopen: () => void; team: { me: string; members: Mentionable[] }; publishing: boolean; phase: "saving" | "sending" | null; onPatch: (id: string, patch: Partial<Post>) => void; onDelete: (id: string) => void; onSwap: () => void; onUnpin: () => void; onPublish: () => void }) {
+function PostRow({ p, handle, limit, publishing, phase, onPatch, onDelete, onSwap, onUnpin, onPublish, onReopen, team, card }: { p: Post; card?: string; handle: string | null; limit: number | null; onReopen: () => void; team: { me: string; members: Mentionable[] }; publishing: boolean; phase: "saving" | "sending" | null; onPatch: (id: string, patch: Partial<Post>) => void; onDelete: (id: string) => void; onSwap: () => void; onUnpin: () => void; onPublish: () => void }) {
   const { date, time } = localParts(p.scheduled_at);
   const [open, setOpen] = useState(false);
   const [openScript, setOpenScript] = useState(false);
@@ -520,6 +586,7 @@ function PostRow({ p, handle, limit, publishing, phase, onPatch, onDelete, onSwa
         <div className="mt-2 flex flex-wrap items-center gap-4 text-xs font-semibold">
           <button className={p.caption?.trim() || open ? "text-mute hover:text-ink" : "text-accent hover:underline"} onClick={() => setOpen(!open)}>{open ? "Fechar legenda" : p.caption?.trim() ? "Legenda do Instagram ✓" : "+ Legenda do Instagram"}</button>
           <button className={p.script?.trim() || openScript ? "text-mute hover:text-ink" : "text-accent hover:underline"} onClick={() => setOpenScript(!openScript)}>{openScript ? "Fechar roteiro" : p.script?.trim() ? "Roteiro ✓" : "+ Roteiro"}</button>
+          {card && <Link className="text-mute hover:text-ink" href={`/demandas?d=${card}`}>Card da produção ↗</Link>}
           <button className="text-mute hover:text-ink" onClick={() => setTalk(!talk)}>{talk ? "Fechar conversa" : "Conversa da equipe"}</button>
           <button className="text-mute hover:text-ink" onClick={() => setHistory(!history)}>{history ? "Fechar histórico" : "Histórico"}</button>
           <button className="text-mute hover:text-ink" onClick={onSwap}>{p.kind === "reels" ? "Trocar vídeo ou capa" : p.kind === "carrossel" ? "Lâminas" : "Trocar arte"} · colar link</button>
