@@ -2,6 +2,7 @@
 import Link from "next/link";
 import { useEffect, useMemo, useRef, useState } from "react";
 import ReelPlayer from "@/components/ReelPlayer";
+import CloseButton from "@/components/CloseButton";
 import type { Client, Delivery, Post } from "@/lib/supabase";
 import { KIND_LABEL, coverOf, folderUrl, thumb, viewUrl } from "@/lib/drive";
 import { WEEKDAYS, ddmm, dayKey, fmtDate, fmtTime, weekdayOf } from "@/lib/dates";
@@ -17,11 +18,13 @@ const PAGE = 60;
  * Simulador de Perfil: prévia visual do Instagram do cliente com os posts do AprovaPro.
  * Não fala com a Meta e não muda datas: a ordem arrastada aqui é só visual.
  */
-export default function ProfileSimulator({ client, posts, deliveries, onSave }: {
+export default function ProfileSimulator({ client, posts, deliveries, onSave, readOnly = false, onOpenPost }: {
   client: Client;
   posts: Post[];
   deliveries: Delivery[];
-  onSave: (sim: ProfileSim) => Promise<string | null>; // devolve a mensagem de erro, se houver
+  onSave?: (sim: ProfileSim) => Promise<string | null>; // devolve a mensagem de erro, se houver
+  readOnly?: boolean; // link do cliente: só visualiza, sem editar cabeçalho nem reorganizar
+  onOpenPost?: (id: string) => boolean; // devolve true se quem usa abriu o post (ex.: janela de aprovação do link)
 }) {
   const sim: ProfileSim = client.profile_sim || {};
   const byId = useMemo(() => Object.fromEntries(deliveries.map((d) => [d.id, d])), [deliveries]);
@@ -45,6 +48,7 @@ export default function ProfileSimulator({ client, posts, deliveries, onSave }: 
   const allCounts = source.reduce<Partial<Record<SimStatus, number>>>((a, p) => { const s = simStatus(p, byId[p.delivery_id]?.status); return { ...a, [s]: (a[s] || 0) + 1 }; }, {});
 
   const save = async (next: ProfileSim, ok: string) => {
+    if (!onSave) return false;
     const err = await onSave(next);
     setMsg(err || ok);
     setTimeout(() => setMsg(""), 4000);
@@ -88,15 +92,15 @@ export default function ProfileSimulator({ client, posts, deliveries, onSave }: 
           <div className="px-5 pb-4 text-sm leading-snug">
             <p className="font-bold">{name}</p>
             {sim.category && <p className="text-mute">{sim.category}</p>}
-            {sim.bio ? <p className="whitespace-pre-line">{sim.bio}</p> : <button className="text-mute underline hover:text-ink" onClick={() => setEditing(true)}>+ Adicionar bio</button>}
+            {sim.bio ? <p className="whitespace-pre-line">{sim.bio}</p> : readOnly ? null : <button className="text-mute underline hover:text-ink" onClick={() => setEditing(true)}>+ Adicionar bio</button>}
             {sim.link && <a href={safeHref(sim.link)} target="_blank" rel="noopener noreferrer" className="font-semibold text-sky-400 hover:underline">🔗 {prettyLink(sim.link)}</a>}
           </div>
-          <div className="flex gap-2 px-5 pb-4">
+          {!readOnly && <div className="flex gap-2 px-5 pb-4">
             <button className="btn h-8 min-h-8 flex-1 text-xs" onClick={() => setEditing(true)}>Editar cabeçalho</button>
             {!organizing
               ? <button className="btn h-8 min-h-8 flex-1 text-xs" onClick={() => { setScheduleView(false); setOrganizing(shownAll); }} disabled={!posts.length}>Organizar grade</button>
               : <button className="btn h-8 min-h-8 flex-1 text-xs" onClick={() => setOrganizing(null)}>Cancelar</button>}
-          </div>
+          </div>}
 
           <div className="flex justify-center border-t border-line text-xs font-semibold tracking-widest text-mute">
             <span className="-mt-px border-t-2 border-accent py-3 text-ink">PUBLICAÇÕES</span>
@@ -112,7 +116,7 @@ export default function ProfileSimulator({ client, posts, deliveries, onSave }: 
               </div>
             </div>
           )}
-          {!organizing && moved > 0 && (
+          {!readOnly && !organizing && moved > 0 && (
             <div className="flex flex-wrap items-center gap-x-3 gap-y-1 border-t border-line bg-paper px-4 py-2.5 text-xs">
               <span className="min-w-0 flex-1 text-mute">
                 {scheduleView ? "Mostrando a ordem do cronograma (pelas datas)." : <>Grade reorganizada à mão: <b className="text-ink">{moved}</b> post{moved > 1 ? "s" : ""} fora da ordem das datas. As datas não mudaram.</>}
@@ -125,7 +129,7 @@ export default function ProfileSimulator({ client, posts, deliveries, onSave }: 
           {posts.length === 0 ? (
             <p className="border-t border-line p-8 text-center text-sm text-mute">Nenhum post ainda. Os posts das entregas deste cliente aparecem aqui.</p>
           ) : (
-            <Grid items={visible} color={client.color} organizing={organizing} setOrganizing={setOrganizing} onOpen={(id) => setOpen(id)} />
+            <Grid items={visible} color={client.color} organizing={organizing} setOrganizing={setOrganizing} onOpen={(id) => { if (!onOpenPost?.(id)) setOpen(id); }} />
           )}
           {!organizing && items.length > visible.length && (
             <button className="w-full border-t border-line py-3 text-sm font-semibold hover:bg-paper" onClick={() => setLimit(limit + PAGE)}>
@@ -140,7 +144,7 @@ export default function ProfileSimulator({ client, posts, deliveries, onSave }: 
             <h2 className="font-bold">Status na grade</h2>
             <p className="mt-0.5 text-xs text-mute">Toque para esconder ou mostrar.</p>
             <ul className="mt-3 grid gap-1">
-              {(Object.keys(SIM_STATUS) as SimStatus[]).map((k) => (
+              {(Object.keys(SIM_STATUS) as SimStatus[]).filter((k) => !readOnly || allCounts[k]).map((k) => (
                 <li key={k}>
                   <button disabled={!!organizing} onClick={() => setHide({ ...hide, [k]: !hide[k] })} aria-pressed={!hide[k]}
                     className={`flex w-full items-start gap-2.5 rounded-lg px-2 py-1.5 text-left hover:bg-paper disabled:hover:bg-transparent ${hide[k] ? "opacity-40" : ""}`}>
@@ -158,9 +162,14 @@ export default function ProfileSimulator({ client, posts, deliveries, onSave }: 
           <section className="card p-4 text-sm text-mute">
             <h2 className="font-bold text-ink">Como funciona</h2>
             <ul className="mt-2 grid list-disc gap-1 pl-4">
+              {readOnly ? <>
+                <li>Mostra como o perfil deve ficar com os conteúdos planejados, antes de serem publicados.</li>
+                <li>Toque num post para ver a arte, a legenda, a data e o status.</li>
+              </> : <>
               <li>A grade segue as datas do cronograma: o post mais novo fica em cima, sem data fica no topo.</li>
               <li>Organizar a grade serve para testar a composição. Para mudar a data de um post, mude na entrega.</li>
               <li>O cabeçalho é preenchido à mão, sem depender do Instagram.</li>
+              </>}
             </ul>
           </section>
           {msg && <p role="status" className="card p-3 text-sm font-semibold">{msg}</p>}
@@ -169,7 +178,7 @@ export default function ProfileSimulator({ client, posts, deliveries, onSave }: 
 
       {editing && <EditHeader sim={sim} client={client} onClose={() => setEditing(false)} onSave={async (n) => { if (await save({ ...n, order: sim.order }, "Cabeçalho salvo.")) setEditing(false); }} />}
       {openIdx >= 0 && (
-        <Viewer item={items[openIdx]} color={client.color} position={openIdx + 1}
+        <Viewer item={items[openIdx]} color={client.color} position={openIdx + 1} readOnly={readOnly}
           onClose={() => setOpen(null)}
           prev={openIdx > 0 ? () => setOpen(items[openIdx - 1].p.id) : undefined}
           next={openIdx < items.length - 1 ? () => setOpen(items[openIdx + 1].p.id) : undefined} />
@@ -236,8 +245,8 @@ function Grid({ items, color, organizing, setOrganizing, onOpen }: {
 }
 
 /* ---------- Visualização individual ---------- */
-function Viewer({ item, color, position, onClose, prev, next }: {
-  item: Item; color: string; position: number; onClose: () => void; prev?: () => void; next?: () => void;
+function Viewer({ item, color, position, readOnly, onClose, prev, next }: {
+  item: Item; color: string; position: number; readOnly?: boolean; onClose: () => void; prev?: () => void; next?: () => void;
 }) {
   const { p, s, delivery } = item;
   const ref = useRef<HTMLDivElement>(null);
@@ -261,6 +270,7 @@ function Viewer({ item, color, position, onClose, prev, next }: {
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/85 p-3 backdrop-blur-sm" onClick={onClose} role="dialog" aria-modal="true" aria-label="Post do simulador">
+      <CloseButton onClose={onClose} />
       <div className="card grid max-h-full w-full max-w-lg overflow-y-auto md:w-auto md:max-w-[calc(100vw-1.5rem)] md:grid-cols-[auto_340px] md:overflow-hidden" onClick={(e) => e.stopPropagation()}>
         <div className="relative grid place-items-center overflow-hidden">
           {p.kind === "reels" && p.video_id ? (
@@ -294,7 +304,6 @@ function Viewer({ item, color, position, onClose, prev, next }: {
               <p className="num text-xs font-bold text-accent">{KIND_LABEL[p.kind]} {p.number} · posição {position} na grade</p>
               {p.title && <h3 className="mt-1 text-lg font-bold leading-snug">{p.title}</h3>}
             </div>
-            <button onClick={onClose} aria-label="Fechar" className="-mr-1 grid size-9 shrink-0 place-items-center rounded-full text-2xl text-mute hover:bg-paper hover:text-ink">×</button>
           </div>
 
           <dl className="mt-4 grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-2 text-sm">
@@ -309,13 +318,13 @@ function Viewer({ item, color, position, onClose, prev, next }: {
 
           {p.approval === "ajuste" && (
             <div className="mt-4 rounded-xl border border-bad/40 bg-bad/5 p-3">
-              <p className="text-sm font-bold text-bad">Pedido de alteração do cliente</p>
+              <p className="text-sm font-bold text-bad">Pedido de alteração</p>
               <p className="mt-1 whitespace-pre-line text-sm text-ink/90">{p.approval_note ? `“${p.approval_note}”` : "Sem observação escrita."}</p>
             </div>
           )}
           {p.approval !== "ajuste" && p.approval_note && (
             <div className="mt-4 rounded-xl border border-line p-3">
-              <p className="text-xs font-bold text-mute">Comentário do cliente</p>
+              <p className="text-xs font-bold text-mute">Comentário</p>
               <p className="mt-1 whitespace-pre-line text-sm">“{p.approval_note}”</p>
             </div>
           )}
@@ -324,7 +333,7 @@ function Viewer({ item, color, position, onClose, prev, next }: {
           {p.caption ? <p className="mt-1 whitespace-pre-line text-sm leading-relaxed text-ink/90">{p.caption}</p> : <p className="mt-1 text-sm text-mute">Sem legenda ainda.</p>}
 
           <div className="mt-auto flex flex-wrap gap-2 pt-6">
-            <Link href={`/entregas/${p.delivery_id}`} className="btn">Abrir na entrega</Link>
+            {!readOnly && <Link href={`/entregas/${p.delivery_id}`} className="btn">Abrir na entrega</Link>}
             {drive && <a href={drive} target="_blank" rel="noopener" className="btn">Drive ↗</a>}
             <span className="ml-auto flex gap-1">
               <button className="btn px-3" aria-label="Post anterior" disabled={!prev} onClick={prev}>←</button>

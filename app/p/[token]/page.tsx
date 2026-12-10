@@ -3,7 +3,10 @@ import { useParams } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Mark } from "@/components/Logo";
 import ReelPlayer from "@/components/ReelPlayer";
-import { supabase, type Kind, type Media } from "@/lib/supabase";
+import CloseButton from "@/components/CloseButton";
+import ProfileSimulator from "@/components/ProfileSimulator";
+import { supabase, type Client, type Delivery, type Kind, type Media, type Post } from "@/lib/supabase";
+import type { ProfileSim } from "@/lib/simulador";
 import { KIND_LABEL, coverOf, folderUrl, thumb, viewUrl } from "@/lib/drive";
 import { WEEKDAYS, addDays, dayKey, ddmm, fmtTime, mondayOf, weekdayOf } from "@/lib/dates";
 
@@ -15,12 +18,19 @@ type Data = {
   posts: P[];
 };
 
+type SimData = {
+  client: { name: string; handle: string | null; color: string; avatar_url: string | null; profile_sim: ProfileSim };
+  deliveries: { id: string; title: string; status: Delivery["status"] }[];
+  posts: (Omit<Post, "client_id" | "pins" | "ig_media_id" | "publishing_at" | "publish_error" | "ig_publish_state">)[];
+};
+
 const label = (p: P) => (p.kind === "reels" ? "Assista" : "Veja");
 
 export default function Presentation() {
   const { token } = useParams<{ token: string }>();
   const [data, setData] = useState<Data | null | undefined>(undefined);
-  const [tab, setTab] = useState<"cronograma" | "feed">("cronograma");
+  const [tab, setTab] = useState<"cronograma" | "perfil">("cronograma");
+  const [sim, setSim] = useState<SimData | null | undefined>(undefined);
   const [open, setOpen] = useState<P | null>(null);
   const [name, setName] = useState<string | null>(null);
   const [team, setTeam] = useState(false);
@@ -50,10 +60,19 @@ export default function Presentation() {
   const canReview = data?.delivery.status !== "rascunho";
   const review = async (p: P, decision: "aprovado" | "ajuste" | "pendente", note?: string) => {
     const { error } = await supabase.rpc("review_post", { token, post: p.id, decision, note: note || null, who: name || null });
-    if (!error) await load();
+    if (!error) {
+      await load();
+      // o simulador mostra o status novo sem recarregar a página
+      if (sim) supabase.rpc("get_public_profile_sim", { token }).then(({ data }) => { if (data) setSim(data as SimData); });
+    }
     return !error;
   };
 
+  // Simulador de Perfil: carrega só quando o cliente abre a aba (somente leitura, posts já enviados do mesmo cliente)
+  useEffect(() => {
+    if (tab !== "perfil" || sim !== undefined) return;
+    supabase.rpc("get_public_profile_sim", { token }).then(({ data, error }) => setSim(error ? null : ((data as SimData) ?? null)));
+  }, [tab, sim, token]);
   useEffect(() => { if (data) document.title = `${data.client.name} · ${data.delivery.title}`; }, [data]);
 
   if (data === undefined) {
@@ -106,20 +125,27 @@ export default function Presentation() {
 
       {/* Abas */}
       <nav className="sticky top-0 z-30 border-b border-line bg-[#0f0d0c]/85 backdrop-blur-md">
-        <div className="mx-auto flex h-13 max-w-6xl items-center gap-6 px-5 sm:px-8">
-          {(["cronograma", "feed"] as const).map((t) => (
+        <div className="mx-auto flex h-13 max-w-6xl items-center gap-6 overflow-x-auto px-5 [scrollbar-width:none] sm:px-8">
+          {(["cronograma", "perfil"] as const).map((t) => (
             <button key={t} onClick={() => setTab(t)} aria-current={tab === t ? "page" : undefined}
-              className={`relative flex h-full items-center text-sm font-semibold transition-colors ${tab === t ? "text-ink" : "text-mute hover:text-ink"}`}>
-              {t === "cronograma" ? "Cronograma" : "Prévia do feed"}
+              className={`relative flex h-full shrink-0 items-center whitespace-nowrap text-sm font-semibold transition-colors ${tab === t ? "text-ink" : "text-mute hover:text-ink"}`}>
+              {t === "cronograma" ? "Cronograma" : "Simulador de Perfil"}
               {tab === t && <span className="absolute inset-x-0 -bottom-px h-0.5 rounded-full bg-accent" />}
             </button>
           ))}
-          {!team && name && <button className="ml-auto text-xs text-mute hover:text-ink" onClick={() => saveName("")}>Olá, <b className="text-ink">{name}</b> · trocar</button>}
+          {!team && name && <button className="ml-auto shrink-0 whitespace-nowrap text-xs text-mute hover:text-ink" onClick={() => saveName("")}>Olá, <b className="text-ink">{name}</b> · trocar</button>}
         </div>
       </nav>
 
       <main className="mx-auto max-w-6xl px-4 py-8 sm:px-8 sm:py-12">
-        {tab === "cronograma" ? <Schedule posts={data.posts} onOpen={setOpen} /> : <Feed data={data} onOpen={setOpen} />}
+        {tab === "cronograma" ? <Schedule posts={data.posts} onOpen={setOpen} />
+          : sim === undefined ? <p className="text-mute" aria-busy="true">Carregando o simulador…</p>
+          : sim === null || !sim.posts.length ? <Feed data={data} onOpen={setOpen} />
+          : <ProfileSimulator readOnly
+              onOpenPost={(id) => { const x = data.posts.find((q) => q.id === id); if (x) setOpen(x); return !!x; }}
+              client={{ id: "", name: sim.client.name, handle: sim.client.handle, color: sim.client.color, avatar_url: sim.client.avatar_url, notes: null, archived: false, profile_sim: sim.client.profile_sim } as Client}
+              posts={sim.posts.map((p) => ({ ...p, client_id: "" }) as Post)}
+              deliveries={sim.deliveries.map((d) => ({ ...d, client_id: "" }) as Delivery)} />}
       </main>
 
       {/* Lembretes */}
@@ -279,6 +305,7 @@ function Viewer({ p, posts, onClose, onGo, canReview, onReview }: { p: P; posts:
     if (ok) { setAsking(false); setNote(""); } else setErr("Não foi possível enviar. Recarregue a página e tente de novo.");
   };
   const [i, setI] = useState(0);
+  const [ratio, setRatio] = useState(4 / 5); // proporção da 1ª lâmina: a caixa fica do tamanho do post
   // Reels no celular: tela cheia, estilo Instagram, com a aprovação por cima do vídeo
   const [isMobile, setIsMobile] = useState(false);
   useEffect(() => {
@@ -295,7 +322,7 @@ function Viewer({ p, posts, onClose, onGo, canReview, onReview }: { p: P; posts:
   useEffect(() => { setCapOpen(false); setHint(true); scroller.current?.scrollTo({ top: 0 }); }, [p.id]);
   const idx = posts.findIndex((x) => x.id === p.id);
   useEffect(() => {
-    setI(0); ref.current?.scrollTo({ left: 0 });
+    setI(0); setRatio(4 / 5); ref.current?.scrollTo({ left: 0 });
     const k = (e: KeyboardEvent) => { if (e.key === "Escape") onClose(); };
     window.addEventListener("keydown", k); document.body.style.overflow = "hidden";
     return () => { window.removeEventListener("keydown", k); document.body.style.overflow = ""; };
@@ -310,14 +337,16 @@ function Viewer({ p, posts, onClose, onGo, canReview, onReview }: { p: P; posts:
 
   return (
     <div className={`fixed inset-0 z-50 flex items-center justify-center bg-black/85 backdrop-blur-sm ${full ? "p-0" : "p-3"}`} onClick={onClose} role="dialog" aria-modal="true">
-      <div ref={scroller} onScroll={(e) => setHint(e.currentTarget.scrollTop < 40)} className={full ? "h-dvh w-full overflow-y-auto bg-black" : "card grid max-h-full w-full max-w-4xl overflow-y-auto md:overflow-hidden md:grid-cols-[minmax(0,1fr)_340px]"} onClick={(e) => e.stopPropagation()}>
-        <div className={full ? "relative h-[calc(100dvh-3.5rem)]" : "relative grid place-items-center bg-black"}>
+      <CloseButton onClose={onClose} />
+      <div ref={scroller} onScroll={(e) => setHint(e.currentTarget.scrollTop < 40)} className={full ? "h-dvh w-full overflow-y-auto bg-black" : "card grid max-h-full w-full max-w-lg overflow-y-auto md:w-auto md:max-w-[calc(100vw-1.5rem)] md:overflow-hidden md:grid-cols-[auto_340px]"} onClick={(e) => e.stopPropagation()}>
+        <div className={full ? "relative h-[calc(100dvh-3.5rem)]" : "relative grid place-items-center overflow-hidden"}>
           {p.kind === "reels" && p.video_id ? (
-            <ReelPlayer key={p.video_id} id={p.video_id} title={p.title || "Reels"} mobile={full} className={full ? "size-full" : "aspect-[9/16] h-[min(78vh,720px)] max-w-full"} />
+            <ReelPlayer key={p.video_id} id={p.video_id} title={p.title || "Reels"} mobile={full} className={full ? "size-full" : "aspect-[9/16] w-full bg-black md:h-[min(78vh,720px)] md:w-auto"} />
           ) : p.kind === "carrossel" && slides.length ? (
             <>
-              <div ref={ref} className="flex aspect-[4/5] w-full snap-x snap-mandatory overflow-x-auto [scrollbar-width:none]" onScroll={(e) => setI(Math.round(e.currentTarget.scrollLeft / e.currentTarget.clientWidth))}>
-                {slides.map((s) => <img key={s.id} src={thumb(s.id, 1400)} alt={s.name} className="size-full shrink-0 snap-center object-contain" referrerPolicy="no-referrer" />)}
+              <div ref={ref} style={{ aspectRatio: ratio }} className="flex max-h-[78vh] w-full snap-x snap-mandatory overflow-x-auto [scrollbar-width:none] md:h-[min(78vh,720px)] md:w-auto" onScroll={(e) => setI(Math.round(e.currentTarget.scrollLeft / e.currentTarget.clientWidth))}>
+                {slides.map((s, j) => <img key={s.id} src={thumb(s.id, 1400)} alt={s.name} className="size-full shrink-0 snap-center object-cover" referrerPolicy="no-referrer"
+                  onLoad={j === 0 ? (e) => { const t = e.currentTarget; if (t.naturalWidth && t.naturalHeight) setRatio(t.naturalWidth / t.naturalHeight); } : undefined} />)}
               </div>
               {slides.length > 1 && (
                 <>
@@ -328,9 +357,9 @@ function Viewer({ p, posts, onClose, onGo, canReview, onReview }: { p: P; posts:
               )}
             </>
           ) : coverOf(p) ? (
-            <img src={thumb(coverOf(p)!, 1400)} alt="" className="max-h-[60dvh] w-full object-contain md:max-h-[78vh]" referrerPolicy="no-referrer" />
+            <img src={thumb(coverOf(p)!, 1400)} alt="" className="block h-auto max-h-[60dvh] w-full object-contain md:max-h-[min(78vh,720px)] md:w-auto md:max-w-[min(60vw,720px)]" referrerPolicy="no-referrer" />
           ) : (
-            <p className="p-16 text-center text-mute">{p.kind === "reels" ? "Vídeo ainda em produção." : "Arte ainda em produção."}</p>
+            <p className="p-16 text-center text-mute md:w-[420px]">{p.kind === "reels" ? "Vídeo ainda em produção." : "Arte ainda em produção."}</p>
           )}
         </div>
         {full && (
@@ -349,7 +378,6 @@ function Viewer({ p, posts, onClose, onGo, canReview, onReview }: { p: P; posts:
               <p className="num text-xs font-bold text-accent">{KIND_LABEL[p.kind]}{p.scheduled_at ? ` · ${WEEKDAYS[weekdayOf(dayKey(p.scheduled_at))]} ${ddmm(dayKey(p.scheduled_at))} às ${fmtTime(p.scheduled_at)}` : ""}</p>
               {p.title && <h3 className="mt-1 text-lg font-bold leading-snug">{p.title}</h3>}
             </div>
-            <button onClick={onClose} aria-label="Fechar" className="-mr-1 grid size-9 shrink-0 place-items-center rounded-full text-2xl text-mute hover:bg-paper hover:text-ink">×</button>
           </div>
           {p.caption && (full && !capOpen ? (
             <button className="mt-2 text-left text-sm leading-relaxed text-ink/90" onClick={() => setCapOpen(true)}>
