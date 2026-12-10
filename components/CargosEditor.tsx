@@ -42,7 +42,7 @@ export default function CargosEditor({ cargos, canEdit, onChange }: { cargos: Ca
   const togglePage = (h: string) => draft && setDraft({ ...draft, pages: draft.pages.includes(h) ? draft.pages.filter((x) => x !== h) : [...draft.pages, h] });
 
   return (
-    <section className="card p-6">
+    <section className="card min-w-0 p-6">
       <div className="flex items-center justify-between gap-3">
         <div>
           <h2 className="text-2xl font-extrabold tracking-tight">Cargos</h2>
@@ -52,7 +52,7 @@ export default function CargosEditor({ cargos, canEdit, onChange }: { cargos: Ca
       </div>
       <ul className="mt-4 grid gap-2">
         {cargos.map((c) => (
-          <li key={c.id} className="rounded-xl border border-line bg-raised">
+          <li key={c.id} className="min-w-0 overflow-hidden rounded-xl border border-line bg-raised">
             <button className="flex w-full items-center gap-3 px-4 py-3 text-left" onClick={() => canEdit && setOpen(open === c.id ? null : c.id)} aria-expanded={open === c.id}>
               <span className="min-w-0 flex-1">
                 <span className="block font-bold">{c.name}</span>

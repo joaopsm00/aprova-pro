@@ -84,7 +84,7 @@ function Team() {
 
   if (!ag) return <p className="text-mute">Carregando…</p>;
   return (
-    <div className="grid gap-8 lg:grid-cols-2">
+    <div className="grid gap-8 lg:grid-cols-[repeat(2,minmax(0,1fr))]">
       <form className="card p-6" onSubmit={saveAg}>
         <fieldset disabled={!isManager} className="contents">
         <h1 className="title-wide text-[32px]">Marca da agência</h1>
