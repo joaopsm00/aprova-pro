@@ -78,6 +78,10 @@ function UserMenu({ email, name, cargo, askNotify, canTeam, onOut }: { email: st
                 <span className="min-w-0"><span className="block">Equipe, cargos e avisos</span><span className="block text-xs font-normal text-mute">Pessoas, convites, marca e o que te avisa</span></span>
               </Link>
             )}
+            <Link role="menuitem" href="/lixeira" onClick={() => setOpen(false)} className={`${item} text-ink hover:bg-paper`}>
+              <span className="grid size-8 place-items-center rounded-lg bg-raised text-mute"><Ico d="M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6M10 11v6M14 11v6" /></span>
+              <span className="min-w-0"><span className="block">Lixeira</span><span className="block text-xs font-normal text-mute">O que foi apagado volta por 30 dias</span></span>
+            </Link>
           </div>
           <div className="border-t border-line p-1.5">
             <button role="menuitem" className={`${item} text-mute hover:bg-bad/10 hover:text-bad`} onClick={onOut}>

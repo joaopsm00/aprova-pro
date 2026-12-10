@@ -8,6 +8,7 @@ import { APPROVAL_CHIP, PRIORITIES, initials, isLate, memberName, type Board, ty
 import { coverOf, thumb } from "@/lib/drive";
 import Link from "next/link";
 import { Calendar, TimeInput } from "@/components/DateInput";
+import { saveTemplate, toTrash } from "@/lib/templates";
 
 type Item = { id: string; text: string; done: boolean; position: number };
 type Comment = { id: string; user_id: string | null; body: string; created_at: string };
@@ -98,7 +99,7 @@ export default function TaskDetail({ task, b, onClose, onChanged }: { task: Task
   };
 
   const remove = async () => {
-    const { error } = await supabase.from("tasks").delete().eq("id", t.id);
+    const { error } = await toTrash("task", t.id);
     if (!fail(error)) { onChanged(); onClose(); }
   };
 
@@ -111,6 +112,18 @@ export default function TaskDetail({ task, b, onClose, onChanged }: { task: Task
 
   const [menu, setMenu] = useState<{ kind: string; x: number; y: number } | null>(null);
   const [feed, setFeed] = useState<"tudo" | "comentarios">("tudo");
+  const [tplName, setTplName] = useState("");
+  const [tplMsg, setTplMsg] = useState("");
+  const saveTpl = async () => {
+    const n = tplName.trim();
+    if (!n) return;
+    const { error } = await saveTemplate("demanda", n, {
+      title: t.title, description: t.description || null, priority: t.priority,
+      checklist: items.map((i) => i.text), labels: t.task_labels.map((l) => l.label_id),
+    });
+    setTplMsg(error ? "Não deu para salvar." : "Modelo salvo. Aparece em Nova demanda.");
+    if (!error) setTplName("");
+  };
   const openMenu = (kind: string) => (e: React.MouseEvent) => {
     const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
     setMenu(menu?.kind === kind ? null : { kind, x: Math.max(8, Math.min(r.left, window.innerWidth - 264)), y: r.bottom + 6 });
@@ -151,7 +164,11 @@ export default function TaskDetail({ task, b, onClose, onChanged }: { task: Task
             {parent && <><span className="text-mute/50">/</span><Link href={`/demandas?d=${parent.id}`} className="truncate hover:text-ink">{parent.title}</Link></>}
           </nav>
           <span className="hidden text-xs text-mute sm:inline">Criada {relTime(t.created_at)}</span>
-          <DeleteButton label="Apagar" title="Apagar esta demanda?" detail="Some com checklist, comentários e histórico. Não dá para desfazer." onConfirm={remove} />
+          <button className="btn h-9 gap-1.5 px-2.5 text-sm" onClick={(e) => { setTplMsg(""); setTplName(t.title); openMenu("tpl")(e); }} title="Salvar como modelo">
+            <svg viewBox="0 0 24 24" className="size-4" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden><rect x="3" y="3" width="7" height="7" rx="1" /><rect x="14" y="3" width="7" height="7" rx="1" /><rect x="3" y="14" width="7" height="7" rx="1" /><path d="M14 17.5h7M17.5 14v7" /></svg>
+            <span className="hidden sm:inline">Modelo</span>
+          </button>
+          <DeleteButton label="Apagar" title="Apagar esta demanda?" detail="Vai para a lixeira com as subtarefas, checklist e comentários. Dá para restaurar por 30 dias." onConfirm={remove} />
           <button className="grid size-8 place-items-center rounded-lg text-mute hover:bg-paper hover:text-ink" onClick={onClose} aria-label="Fechar">✕</button>
         </header>
 
@@ -327,6 +344,15 @@ export default function TaskDetail({ task, b, onClose, onChanged }: { task: Task
           <div className="fixed inset-0 z-[70]" onClick={(e) => { e.stopPropagation(); setMenu(null); }} />
           <div className={`fixed z-[71] ${menu.kind === "due" ? "w-72" : "w-64"} rounded-xl border border-line bg-card p-1.5 shadow-2xl shadow-black/70`} style={{ left: Math.min(menu.x, window.innerWidth - 296), top: Math.max(8, Math.min(menu.y, window.innerHeight - (menu.kind === "due" ? 520 : 320))) }} onClick={(e) => e.stopPropagation()}>
             <div className={`grid gap-0.5 ${menu.kind === "due" ? "" : "max-h-72 overflow-y-auto"}`}>
+              {menu.kind === "tpl" && (
+                <form className="grid gap-2 p-1" onSubmit={(e) => { e.preventDefault(); saveTpl(); }}>
+                  <p className="text-[11px] font-bold uppercase tracking-wide text-mute">Salvar como modelo</p>
+                  <input autoFocus className="field h-9 py-1 text-sm" maxLength={60} value={tplName} onChange={(e) => setTplName(e.target.value)} aria-label="Nome do modelo" />
+                  <p className="text-xs text-mute">Guarda título, descrição, prioridade, marcadores e os {items.length} itens da checklist.</p>
+                  <button className="btn-pri h-9 text-sm" disabled={!tplName.trim()}>Salvar modelo</button>
+                  {tplMsg && <p className="text-xs font-semibold text-accent">{tplMsg}</p>}
+                </form>
+              )}
               {menu.kind === "status" && b.columns.map((c) => (
                 <button key={c.id} className="flex items-center gap-2 rounded-lg px-2 py-1.5 text-left text-sm font-semibold hover:bg-paper" onClick={() => { save({ column_id: c.id }); setMenu(null); }}>
                   <span className="size-2.5 shrink-0 rounded-full" style={{ background: c.color }} />{c.name}{c.id === t.column_id && check}

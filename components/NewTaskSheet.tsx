@@ -4,6 +4,7 @@ import { DateInput, TimeInput } from "@/components/DateInput";
 import Sheet from "@/components/Sheet";
 import { supabase } from "@/lib/supabase";
 import { fmtDate, toIso } from "@/lib/dates";
+import { listTemplates, type Template, type TaskTpl } from "@/lib/templates";
 import { PRIORITIES, byPosition, initials, memberName, spDay, type Board } from "@/lib/tasks";
 
 // Criar demanda no estilo ClickUp: local no topo, tipo de trabalho, título grande
@@ -40,7 +41,17 @@ export default function NewTaskSheet({ b, clientId, deliveryId, onClose, onCreat
   const [open, setOpen] = useState<"" | "tipo" | "quem" | "prazo" | "post">("");
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
+  const [tpls, setTpls] = useState<Template<TaskTpl>[]>([]);
+  const [tpl, setTpl] = useState<Template<TaskTpl> | null>(null);
   const T = TIPOS.find((x) => x.k === tipo)!;
+  useEffect(() => { listTemplates<TaskTpl>("demanda").then(setTpls); }, []);
+  const pickTpl = (x: Template<TaskTpl> | null) => {
+    setTpl(x);
+    if (!x) return;
+    setTipo("outra"); setTitle(x.data.title || ""); setDesc(x.data.description || null); setPriority(x.data.priority ?? 1);
+    if (x.data.priority !== 1) setMore(true);
+  };
+  const ck: readonly string[] = tpl ? tpl.data.checklist || [] : T.ck;
 
   useEffect(() => {
     if (!client) { setMonths([]); setMonth(""); return; }
@@ -81,8 +92,11 @@ export default function NewTaskSheet({ b, clientId, deliveryId, onClose, onCreat
     const id = data.id as string;
     await Promise.all([
       who ? supabase.from("task_assignees").insert({ task_id: id, user_id: who }) : null,
-      label ? supabase.from("task_labels").insert({ task_id: id, label_id: label.id }) : null,
-      T.ck.length ? supabase.from("task_checklist").insert(T.ck.map((text, i) => ({ task_id: id, text, position: i }))) : null,
+      (() => {
+        const ids = Array.from(new Set([...(label ? [label.id] : []), ...(tpl?.data.labels || []).filter((l) => b.labels.some((x) => x.id === l))]));
+        return ids.length ? supabase.from("task_labels").insert(ids.map((label_id) => ({ task_id: id, label_id }))) : null;
+      })(),
+      ck.length ? supabase.from("task_checklist").insert(ck.map((text, i) => ({ task_id: id, text, position: i }))) : null,
     ]);
     setBusy(false);
     onCreated(id);
@@ -114,6 +128,19 @@ export default function NewTaskSheet({ b, clientId, deliveryId, onClose, onCreat
           </select>
         </>}
       </div>
+
+      {tpls.length > 0 && (
+        <div className="mt-4 flex flex-wrap items-center gap-1.5" aria-label="Modelos de demanda">
+          <span className="mr-1 text-xs font-bold uppercase tracking-wide text-mute">Modelos</span>
+          {tpls.map((x) => (
+            <button key={x.id} type="button" onClick={() => pickTpl(tpl?.id === x.id ? null : x)} aria-pressed={tpl?.id === x.id}
+              className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-sm font-semibold ${tpl?.id === x.id ? "border-accent bg-accent/15 text-ink" : "border-dashed border-line text-mute hover:text-ink"}`}>
+              <svg viewBox="0 0 24 24" className="size-3.5" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden><rect x="3" y="3" width="7" height="7" rx="1" /><rect x="14" y="3" width="7" height="7" rx="1" /><rect x="3" y="14" width="7" height="7" rx="1" /><rect x="14" y="14" width="7" height="7" rx="1" /></svg>
+              {x.name}
+            </button>
+          ))}
+        </div>
+      )}
 
       {/* Tipo de trabalho */}
       <div className="mt-4 flex flex-wrap gap-1.5" role="radiogroup" aria-label="Tipo de trabalho">
@@ -192,7 +219,7 @@ export default function NewTaskSheet({ b, clientId, deliveryId, onClose, onCreat
       <div className="mt-4 grid gap-1 rounded-xl bg-paper p-3 text-sm text-mute">
         {parentTask && <p><b className="text-ink">{parentTask.title}</b>{pubKey ? ` publica ${fmtDate(toIso(pubKey, "12:00"))}` : ""}. Esta demanda fica dentro dele.</p>}
         <p>Entra em <b className="text-ink">A fazer</b>{clientName ? <> · {clientName}</> : null}{label ? <> · marcador {label.name}</> : null}</p>
-        {T.ck.length > 0 && <p>Checklist: {T.ck.join(", ")}</p>}
+        {ck.length > 0 && <p>Checklist: {ck.join(", ")}</p>}
         <p>{!who ? "Ninguém recebe aviso ainda" : who === b.me ? "Fica com você" : `${member ? memberName(member) : "A pessoa"} recebe aviso agora`}{due && who ? " e lembrete 24 h antes" : ""}</p>
       </div>
       {err && <p className="mt-2 text-sm text-bad" role="alert">{err}</p>}

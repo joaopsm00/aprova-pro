@@ -1,4 +1,5 @@
 "use client";
+import { toTrash } from "@/lib/templates";
 import Link from "next/link";
 import { DateInput, TimeInput } from "@/components/DateInput";
 import { useParams, useRouter } from "next/navigation";
@@ -7,6 +8,7 @@ import Shell, { eventText } from "@/components/Shell";
 import DeleteButton from "@/components/Confirm";
 import ImportCronograma from "@/components/ImportCronograma";
 import PlanBar from "@/components/PlanBar";
+import PlanTemplates from "@/components/PlanTemplates";
 import DeliverySteps from "@/components/DeliverySteps";
 import { currentStep, deliverySteps, type StepKey } from "@/lib/etapas";
 import MentionBox, { CommentText } from "@/components/MentionBox";
@@ -220,7 +222,7 @@ function Editor() {
   const delPost = async (pid: string) => {
     delete pending.current[pid];
     setPosts((ps) => ps.filter((p) => p.id !== pid));
-    await supabase.from("posts").delete().eq("id", pid);
+    await toTrash("post", pid);
   };
   // troca os arquivos de dois posts do mesmo tipo e trava a escolha
   const swap = async (a: Post, b: Post, g: Group) => {
@@ -346,7 +348,7 @@ function Editor() {
       setPublishingId(null); setPublishPhase(null);
     }
   };
-  const delDelivery = async () => { await supabase.from("deliveries").delete().eq("id", id); router.replace(`/clientes/${d!.client_id}`); };
+  const delDelivery = async () => { await toTrash("delivery", id); router.replace(`/clientes/${d!.client_id}`); };
 
   const unscheduled = posts.filter((p) => !p.scheduled_at).length;
 
@@ -382,7 +384,7 @@ function Editor() {
                 <option value="rascunho">Rascunho</option><option value="enviado">Enviado</option><option value="aprovado">Aprovado</option>
               </select>
             </label>
-            <DeleteButton title={`Apagar a entrega ${d.title}?`} detail="Apaga a entrega e os posts dela. O link enviado ao cliente para de funcionar. Os arquivos no Drive não são tocados." onConfirm={delDelivery} />
+            <DeleteButton title={`Apagar a entrega ${d.title}?`} detail="A entrega vai para a lixeira com os posts e demandas dela, e o link do cliente para de abrir. Dá para restaurar por 30 dias." onConfirm={delDelivery} />
           </div>
         </details>
       </div>
@@ -483,6 +485,9 @@ function Editor() {
             <h2 className="text-lg font-bold">Posts do mês</h2>
             <p className="text-sm text-mute">{posts.length} posts{unscheduled ? <> · <b className="text-warn">{unscheduled} sem data</b></> : posts.length ? " · todos com data" : ""}</p>
           </div>
+          <div className="flex gap-2">
+          <PlanTemplates posts={posts} deliveryId={id} clientId={d.client_id} title={d.title} me={team.me}
+            onAdded={(ps) => setPosts((cur) => [...cur, ...ps].sort(sortPosts))} />
           <div className="relative">
             <button className="btn" onClick={() => setAdding(!adding)}>+ Post</button>
             {adding && (
@@ -490,6 +495,7 @@ function Editor() {
                 {(["reels", "carrossel", "estatico"] as Kind[]).map((k) => <button key={k} className="rounded-md px-3 py-2 text-left text-sm font-semibold hover:bg-paper" onClick={() => addPost(k)}>{KIND_LABEL[k]}</button>)}
               </div>
             )}
+          </div>
           </div>
         </div>
         {posts.length > 0 && <MiniCal posts={posts} />}
@@ -633,7 +639,7 @@ function PostRow({ p, handle, limit, publishing, phase, onPatch, onDelete, onSwa
             </>
           )}
           <DeleteButton label="Apagar post" className="inline-flex items-center gap-1 text-mute hover:text-bad" title={`Apagar ${KIND_LABEL[p.kind]} ${p.number}?`}
-            detail="O post sai desta entrega e do link do cliente. O arquivo no Drive não é tocado. Se ler as pastas de novo, ele volta." onConfirm={() => onDelete(p.id)} />
+            detail="O post vai para a lixeira e sai do link do cliente. Dá para restaurar por 30 dias. O Drive não é tocado." onConfirm={() => onDelete(p.id)} />
         </div>
         <PublishProgress p={p} phase={phase} />
         {p.publish_error && (

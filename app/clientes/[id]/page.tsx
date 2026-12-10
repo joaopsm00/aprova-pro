@@ -1,4 +1,5 @@
 "use client";
+import { toTrash } from "@/lib/templates";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
@@ -148,8 +149,8 @@ function ClientPage() {
                     label="Apagar cliente"
                     className="flex w-full items-center gap-2 rounded-md px-3 py-2 text-left text-sm font-semibold text-bad hover:bg-bad/10"
                     title={`Apagar ${c.name}?`}
-                    detail="Apaga o cliente, todas as entregas e os links enviados. Não dá pra desfazer. Os arquivos no Drive não são tocados."
-                    onConfirm={async () => { await supabase.from("clients").delete().eq("id", c.id); router.replace("/"); }}
+                    detail="O cliente vai para a lixeira com as entregas, posts e demandas dele, e os links enviados param de abrir. Dá para restaurar por 30 dias. O Drive não é tocado."
+                    onConfirm={async () => { await toTrash("client", c.id); router.replace("/"); }}
                   />
                 </div>
               </>
@@ -233,8 +234,8 @@ function ClientPage() {
                       {miss > 0 && <span className="text-warn">{miss} sem arquivo</span>}
                       {ps.length - dated.length > 0 && <span className="text-warn">{ps.length - dated.length} sem data</span>}
                       <DeleteButton className="ml-auto inline-flex items-center gap-1 text-bad hover:underline" title={`Apagar a entrega ${d.title}?`}
-                        detail="Apaga a entrega e os posts dela. O link enviado ao cliente para de funcionar. Os arquivos no Drive não são tocados."
-                        onConfirm={async () => { await supabase.from("deliveries").delete().eq("id", d.id); setDels((x) => x.filter((y) => y.id !== d.id)); setPosts((x) => x.filter((p) => p.delivery_id !== d.id)); }} />
+                        detail="A entrega vai para a lixeira com os posts e demandas dela, e o link do cliente para de abrir. Dá para restaurar por 30 dias."
+                        onConfirm={async () => { await toTrash("delivery", d.id); setDels((x) => x.filter((y) => y.id !== d.id)); setPosts((x) => x.filter((p) => p.delivery_id !== d.id)); }} />
                     </div>
                   </div>
                 );
@@ -385,7 +386,7 @@ function EditClient({ c, onClose, onSaved, onDeleted }: { c: Client; onClose: ()
     if (data) onSaved(data as Client);
     onClose();
   };
-  const del = async () => { await supabase.from("clients").delete().eq("id", c.id); onDeleted(); };
+  const del = async () => { await toTrash("client", c.id); onDeleted(); };
   return (
     <div className="fixed inset-0 z-50 grid place-items-center bg-black/40 p-4" onClick={onClose}>
       <form className="card w-full max-w-md p-6" onClick={(e) => e.stopPropagation()} onSubmit={save}>
