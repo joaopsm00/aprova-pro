@@ -558,6 +558,21 @@ function PlanReview({ data, token, who, readOnly, onDone }: { data: Data; token:
           <p className="num mt-3 text-sm"><b className="text-ok">{ok} aprovados</b> · <b className={adj ? "text-warn" : "text-mute"}>{adj} com ajuste</b> · <span className="text-mute">{pend} para ver</span></p>
         </div>
       )}
+      {readOnly && <p className="mb-6 rounded-lg border border-line p-3 text-sm text-mute">Você está vendo como a equipe. O cliente vê esta mesma tela, com os botões Aprovar e Pedir ajuste ativos em cada conteúdo.</p>}
+      <nav aria-label="Conteúdos do mês" className="card mb-10 p-4">
+        <p className="text-[11px] font-bold uppercase tracking-[0.08em] text-mute">Neste cronograma</p>
+        <ol className="mt-2 grid gap-1 sm:grid-cols-2">
+          {posts.map((p) => (
+            <li key={p.id}>
+              <a href={`#plano-${p.id}`} className="flex items-center gap-2 rounded-md px-2 py-1.5 text-sm hover:bg-paper">
+                <span className={`size-2 shrink-0 rounded-full ${p.plan_approval === "aprovado" ? "bg-ok" : p.plan_approval === "ajuste" ? "bg-warn" : "border border-mute"}`} />
+                <span className="shrink-0 text-xs font-bold text-mute">{KIND_LABEL[p.kind]} {p.number}</span>
+                <span className="truncate">{p.title || ""}</span>
+              </a>
+            </li>
+          ))}
+        </ol>
+      </nav>
       <div className="grid gap-10">
         {weeks.map(([w, ps], i) => (
           <section key={w}>
@@ -565,7 +580,7 @@ function PlanReview({ data, token, who, readOnly, onDone }: { data: Data; token:
               <span className="flex items-center gap-2"><span className="size-1.5 rounded-full bg-accent" />{w === "sem" ? "Sem data definida" : `Semana ${i + 1}`}</span>
               {w !== "sem" && <span className="num text-xs font-semibold text-mute">{ddmm(w)} a {ddmm(addDays(w, 6))}</span>}
             </h3>
-            <div className="mt-4 grid gap-3">
+            <div className="mt-4 grid gap-5">
               {ps.map((p) => <PlanItem key={p.id} p={p} token={token} who={who} readOnly={readOnly} onDone={onDone} />)}
             </div>
           </section>
@@ -592,13 +607,31 @@ function PlanReview({ data, token, who, readOnly, onDone }: { data: Data; token:
   );
 }
 
+const KIND_TONE: Record<Kind, string> = { reels: "bg-[#c084fc]", carrossel: "bg-[#60a5fa]", estatico: "bg-[#fbbf24]" };
+
+/** Texto longo legível: parágrafos separados, corta em 5 linhas com "ler tudo". */
+function ReadBlock({ label, text }: { label: string; text: string }) {
+  const [open, setOpen] = useState(false);
+  const long = text.length > 320 || text.split("\n").length > 6;
+  return (
+    <section className="mt-4">
+      <p className="text-[11px] font-bold uppercase tracking-[0.08em] text-mute">{label}</p>
+      <div className={`relative mt-1.5 ${long && !open ? "max-h-[8.5rem] overflow-hidden" : ""}`}>
+        <p className="whitespace-pre-line text-[16px] leading-7 text-ink/90">{text}</p>
+        {long && !open && <span className="pointer-events-none absolute inset-x-0 bottom-0 h-12 bg-gradient-to-t from-card to-transparent" />}
+      </div>
+      {long && <button className="mt-1 text-sm font-semibold text-accent" onClick={() => setOpen(!open)}>{open ? "Mostrar menos" : `Ler ${label.toLowerCase()} completa`}</button>}
+    </section>
+  );
+}
+
 function PlanItem({ p, token, who, readOnly, onDone }: { p: P; token: string; who: string; readOnly: boolean; onDone: () => Promise<void> }) {
   const [asking, setAsking] = useState(false);
   const [note, setNote] = useState("");
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
-  const [more, setMore] = useState(false);
   const act = async (decision: "aprovado" | "ajuste" | "pendente") => {
+    if (readOnly) return;
     if (decision === "ajuste" && !note.trim()) { setErr("Escreva o que precisa mudar."); return; }
     setBusy(true); setErr("");
     const { error } = await supabase.rpc("review_plan", { token, post: p.id, decision, note: decision === "ajuste" ? note.trim() : null, who: who || null });
@@ -607,37 +640,29 @@ function PlanItem({ p, token, who, readOnly, onDone }: { p: P; token: string; wh
     setAsking(false); setNote("");
     await onDone();
   };
-  const long = (p.caption || "").length > 280;
-  const tone = p.plan_approval === "aprovado" ? "border-ok/40" : p.plan_approval === "ajuste" ? "border-warn/50" : "";
+  const ring = p.plan_approval === "aprovado" ? "border-ok/50" : p.plan_approval === "ajuste" ? "border-warn/60" : "";
   return (
-    <article className={`card p-4 sm:p-5 ${tone}`}>
-      <div className="flex flex-wrap items-start justify-between gap-2">
-        <div className="min-w-0">
-          {p.scheduled_at && <p className="num text-xs font-semibold text-mute">{WEEKDAYS[weekdayOf(dayKey(p.scheduled_at))]} {ddmm(dayKey(p.scheduled_at))} · {fmtTime(p.scheduled_at)}</p>}
-          <h4 className="mt-1 text-[17px] font-bold leading-snug">{KIND_LABEL[p.kind]}{p.title ? ` · ${p.title}` : ` ${p.number}`}</h4>
-        </div>
-        {p.plan_approval === "aprovado" && <span className="chip bg-ok/15 text-ok">Aprovado</span>}
-        {p.plan_approval === "ajuste" && <span className="chip bg-warn/15 text-warn">Ajuste pedido</span>}
+    <article id={`plano-${p.id}`} className={`card scroll-mt-24 overflow-hidden ${ring}`}>
+      <div className="flex items-center gap-2 border-b border-line px-4 py-2.5 sm:px-6">
+        <span className={`size-2 rounded-full ${KIND_TONE[p.kind]}`} />
+        <span className="text-xs font-bold uppercase tracking-[0.08em]">{KIND_LABEL[p.kind]} {p.number}</span>
+        {p.scheduled_at && <span className="num text-xs text-mute">· {WEEKDAYS[weekdayOf(dayKey(p.scheduled_at))]} {ddmm(dayKey(p.scheduled_at))}, {fmtTime(p.scheduled_at)}</span>}
+        <span className="ml-auto">
+          {p.plan_approval === "aprovado" && <span className="chip bg-ok/15 text-ok">✓ Aprovado</span>}
+          {p.plan_approval === "ajuste" && <span className="chip bg-warn/15 text-warn">Ajuste pedido</span>}
+        </span>
       </div>
-      {p.caption ? (
-        <div className="mt-3">
-          <p className={`whitespace-pre-line text-[15px] leading-relaxed text-ink/90 ${long && !more ? "line-clamp-6" : ""}`}>{p.caption}</p>
-          {long && <button className="mt-1 text-sm font-semibold text-accent" onClick={() => setMore(!more)}>{more ? "Ver menos" : "Ver tudo"}</button>}
-        </div>
-      ) : <p className="mt-3 text-sm text-mute">Sem legenda ou roteiro escrito ainda.</p>}
-      {p.script?.trim() && (
-        <div className="mt-3 rounded-lg border border-line p-3">
-          <p className="text-xs font-semibold text-mute">Roteiro</p>
-          <p className="mt-1 whitespace-pre-line text-[15px] leading-relaxed text-ink/90">{p.script}</p>
-        </div>
-      )}
-      {p.plan_approval === "ajuste" && p.plan_note && <p className="mt-3 rounded-lg bg-warn/10 p-3 text-sm"><b>Seu pedido:</b> {p.plan_note}</p>}
+      <div className="px-4 pb-5 pt-4 sm:px-6">
+        <h4 className="text-[20px] font-extrabold leading-snug tracking-tight">{p.title?.trim() || `${KIND_LABEL[p.kind]} ${p.number}`}</h4>
+        {p.caption?.trim() && <ReadBlock label="Legenda" text={p.caption} />}
+        {p.script?.trim() && <ReadBlock label="Roteiro" text={p.script} />}
+        {!p.caption?.trim() && !p.script?.trim() && <p className="mt-3 text-sm text-mute">Sem legenda ou roteiro escrito ainda.</p>}
+        {p.plan_approval === "ajuste" && p.plan_note && <p className="mt-4 rounded-lg bg-warn/10 p-3 text-sm"><b>Pedido de ajuste:</b> {p.plan_note}</p>}
 
-      {!readOnly && (
-        p.plan_approval === "pendente" ? (
+        {p.plan_approval === "pendente" ? (
           asking ? (
-            <div className="mt-4">
-              <label className="label" htmlFor={`n-${p.id}`}>O que precisa mudar?</label>
+            <div className="mt-5">
+              <label className="label" htmlFor={`n-${p.id}`}>O que precisa mudar neste conteúdo?</label>
               <textarea id={`n-${p.id}`} autoFocus className="field min-h-24" maxLength={2000} value={note} onChange={(e) => { setNote(e.target.value); setErr(""); }} placeholder="Ex.: trocar o tema, ajustar a legenda, mudar a data" />
               <div className="mt-2 flex gap-2">
                 <button className="btn" onClick={() => { setAsking(false); setErr(""); }} disabled={busy}>Cancelar</button>
@@ -645,16 +670,17 @@ function PlanItem({ p, token, who, readOnly, onDone }: { p: P; token: string; wh
               </div>
             </div>
           ) : (
-            <div className="mt-4 grid grid-cols-2 gap-2 sm:flex sm:justify-end">
-              <button className="btn min-h-11" onClick={() => setAsking(true)} disabled={busy}>Pedir ajuste</button>
-              <button className="btn-pri min-h-11 bg-ok text-[#04140c]" onClick={() => act("aprovado")} disabled={busy}>{busy ? "Enviando…" : "Aprovar"}</button>
+            <div className="mt-5 grid grid-cols-2 gap-2 border-t border-line pt-4 sm:flex sm:justify-end">
+              <button className="btn min-h-11" onClick={() => setAsking(true)} disabled={busy || readOnly}>Pedir ajuste</button>
+              <button className="btn-pri min-h-11 bg-ok text-[#04140c]" onClick={() => act("aprovado")} disabled={busy || readOnly}>{busy ? "Enviando…" : "Aprovar"}</button>
             </div>
           )
         ) : (
-          <div className="mt-3 flex justify-end"><button className="text-sm font-semibold text-mute hover:text-ink" onClick={() => act("pendente")} disabled={busy}>Desfazer</button></div>
-        )
-      )}
-      {err && <p className="mt-2 text-sm text-bad" role="alert">{err}</p>}
+          <div className="mt-4 flex justify-end"><button className="text-sm font-semibold text-mute hover:text-ink disabled:opacity-50" onClick={() => act("pendente")} disabled={busy || readOnly}>Desfazer</button></div>
+        )}
+        {readOnly && p.plan_approval === "pendente" && !asking && <p className="mt-2 text-right text-xs text-mute">Prévia da equipe: só o cliente aprova ou pede ajuste.</p>}
+        {err && <p className="mt-2 text-sm text-bad" role="alert">{err}</p>}
+      </div>
     </article>
   );
 }
