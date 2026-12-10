@@ -10,7 +10,7 @@ import type { ProfileSim } from "@/lib/simulador";
 import { KIND_LABEL, coverOf, folderUrl, thumb, viewUrl } from "@/lib/drive";
 import { WEEKDAYS, addDays, dayKey, ddmm, fmtTime, mondayOf, weekdayOf } from "@/lib/dates";
 
-type P = { id: string; kind: Kind; number: number; title: string | null; caption: string | null; scheduled_at: string | null; video_id: string | null; cover_id: string | null; media: Media[]; folder_id: string | null; approval: "pendente" | "aprovado" | "ajuste"; approval_note: string | null; plan_approval: "pendente" | "aprovado" | "ajuste"; plan_note: string | null };
+type P = { id: string; kind: Kind; number: number; title: string | null; caption: string | null; scheduled_at: string | null; video_id: string | null; cover_id: string | null; media: Media[]; folder_id: string | null; approval: "pendente" | "aprovado" | "ajuste"; approval_note: string | null; plan_approval: "pendente" | "aprovado" | "ajuste"; plan_note: string | null; script?: string | null };
 type Data = {
   delivery: { title: string; status: string; reminders: string; approved_at: string | null; approved_by: string | null; plan_status: string; plan_approved_at: string | null; plan_approved_by: string | null };
   client: { name: string; handle: string | null; color: string; avatar_url: string | null };
@@ -625,6 +625,12 @@ function PlanItem({ p, token, who, readOnly, onDone }: { p: P; token: string; wh
           {long && <button className="mt-1 text-sm font-semibold text-accent" onClick={() => setMore(!more)}>{more ? "Ver menos" : "Ver tudo"}</button>}
         </div>
       ) : <p className="mt-3 text-sm text-mute">Sem legenda ou roteiro escrito ainda.</p>}
+      {p.script?.trim() && (
+        <div className="mt-3 rounded-lg border border-line p-3">
+          <p className="text-xs font-semibold text-mute">Roteiro</p>
+          <p className="mt-1 whitespace-pre-line text-[15px] leading-relaxed text-ink/90">{p.script}</p>
+        </div>
+      )}
       {p.plan_approval === "ajuste" && p.plan_note && <p className="mt-3 rounded-lg bg-warn/10 p-3 text-sm"><b>Seu pedido:</b> {p.plan_note}</p>}
 
       {!readOnly && (

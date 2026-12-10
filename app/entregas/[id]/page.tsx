@@ -441,6 +441,7 @@ function useRatioIssues(p: Post) {
 function PostRow({ p, handle, publishing, phase, onPatch, onDelete, onSwap, onUnpin, onPublish }: { p: Post; handle: string | null; publishing: boolean; phase: "saving" | "sending" | null; onPatch: (id: string, patch: Partial<Post>) => void; onDelete: (id: string) => void; onSwap: () => void; onUnpin: () => void; onPublish: () => void }) {
   const { date, time } = localParts(p.scheduled_at);
   const [open, setOpen] = useState(false);
+  const [openScript, setOpenScript] = useState(false);
   const [confirmPub, setConfirmPub] = useState(false);
   const cv = coverOf(p);
   const ratio = useRatioIssues(p);
@@ -494,6 +495,7 @@ function PostRow({ p, handle, publishing, phase, onPatch, onDelete, onSwap, onUn
         )}
         <div className="mt-2 flex flex-wrap items-center gap-4 text-xs font-semibold">
           <button className={p.caption?.trim() || open ? "text-mute hover:text-ink" : "text-accent hover:underline"} onClick={() => setOpen(!open)}>{open ? "Fechar legenda" : p.caption?.trim() ? "Legenda do Instagram ✓" : "+ Legenda do Instagram"}</button>
+          <button className={p.script?.trim() || openScript ? "text-mute hover:text-ink" : "text-accent hover:underline"} onClick={() => setOpenScript(!openScript)}>{openScript ? "Fechar roteiro" : p.script?.trim() ? "Roteiro ✓" : "+ Roteiro"}</button>
           <button className="text-mute hover:text-ink" onClick={onSwap}>{p.kind === "reels" ? "Trocar vídeo ou capa" : p.kind === "carrossel" ? "Lâminas" : "Trocar arte"} · colar link</button>
           {!!p.pins?.length && <button className="text-accent hover:underline" onClick={onUnpin} title="Na próxima leitura do Drive, volta a seguir o número do arquivo">Trocado à mão · desfazer</button>}
           {!p.posted && canPublish && igHandle && (
@@ -530,6 +532,7 @@ function PostRow({ p, handle, publishing, phase, onPatch, onDelete, onSwap, onUn
           </div>
         )}
         {open && <textarea aria-label="Legenda do Instagram" placeholder="Legenda que vai no post do Instagram" className="field mt-2 min-h-24" value={p.caption || ""} onChange={(e) => onPatch(p.id, { caption: e.target.value })} />}
+        {openScript && <textarea aria-label="Roteiro" placeholder="Roteiro ou briefing: cenas, texto falado, referências. O cliente vê na aprovação do cronograma." className="field mt-2 min-h-24" value={p.script || ""} onChange={(e) => onPatch(p.id, { script: e.target.value })} />}
         {!open && p.caption?.trim() && <p className="mt-1 line-clamp-1 text-xs text-mute" title={p.caption}>Legenda: {p.caption}</p>}
       </div>
     </div>

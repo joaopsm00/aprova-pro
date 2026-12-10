@@ -47,6 +47,7 @@ export type Post = {
   approval_note: string | null;
   plan_approval?: "pendente" | "aprovado" | "ajuste";
   plan_note?: string | null;
+  script?: string | null; // roteiro (cenas, texto falado, referências), aprovado no cronograma
   pins?: string[];
   auto_publish?: boolean;
   publishing_at?: string | null;
