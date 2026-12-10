@@ -6,6 +6,9 @@ import Shell, { eventText } from "@/components/Shell";
 import DeleteButton from "@/components/Confirm";
 import ImportCronograma from "@/components/ImportCronograma";
 import PlanBar from "@/components/PlanBar";
+import MentionBox, { CommentText } from "@/components/MentionBox";
+import type { Mentionable } from "@/lib/mentions";
+import { relTime as relT } from "@/lib/dates";
 import { changedParts, reviewText, roundInfo, roundLimit } from "@/lib/rounds";
 import { supabase, type Client, type Delivery, type Folders, type Kind, type Media, type Post, type Review } from "@/lib/supabase";
 import { KIND_LABEL, GROUP_FIELDS, coverOf, driveLinks, folderId, folderUrl, groupsOf, isImageEntry, keepPins, linkTarget, natural, partLinks, plan, ratioIssue, readSubfolders, thumb, viewUrl, type Entry, type Group } from "@/lib/drive";
@@ -37,6 +40,7 @@ function Editor() {
   const [adding, setAdding] = useState(false);
   const [agencyRem, setAgencyRem] = useState("");
   const [agencyRounds, setAgencyRounds] = useState<number | null>(null);
+  const [team, setTeam] = useState<{ me: string; members: Mentionable[] }>({ me: "", members: [] });
   const [events, setEvents] = useState<{ id: string; kind: string; name: string | null; detail: string | null; created_at: string }[]>([]);
   const pending = useRef<Record<string, Partial<Post>>>({});
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -50,6 +54,8 @@ function Editor() {
       if (!del) return;
       const { data: ev } = await supabase.from("client_events").select("id,kind,name,detail,created_at").eq("delivery_id", id).order("created_at", { ascending: false }).limit(20);
       setEvents(ev || []);
+      Promise.all([supabase.auth.getUser(), supabase.from("members").select("user_id,email,name")]).then(([u, m]) =>
+        setTeam({ me: u.data.user?.id || "", members: (m.data as Mentionable[]) || [] }));
       const [cl, ps, ag] = await Promise.all([
         supabase.from("clients").select("*").eq("id", del.client_id).single(),
         supabase.from("posts").select("*").eq("delivery_id", id),
@@ -402,7 +408,7 @@ function Editor() {
         <div className="mt-4 grid gap-3">
           {posts.map((p) => (
             <PostRow key={p.id} p={p} handle={c.handle} limit={roundLimit(c, { max_rounds: agencyRounds })}
-              onReopen={() => reopen(p)} publishing={publishingId === p.id} phase={publishingId === p.id ? publishPhase : null}
+              onReopen={() => reopen(p)} team={team} publishing={publishingId === p.id} phase={publishingId === p.id ? publishPhase : null}
               onPatch={patchPost} onDelete={delPost} onSwap={() => setSwapping(p)} onUnpin={() => unpin(p)} onPublish={() => publishNow(p)} />
           ))}
         </div>
@@ -449,11 +455,12 @@ function useRatioIssues(p: Post) {
   return issues;
 }
 
-function PostRow({ p, handle, limit, publishing, phase, onPatch, onDelete, onSwap, onUnpin, onPublish, onReopen }: { p: Post; handle: string | null; limit: number | null; onReopen: () => void; publishing: boolean; phase: "saving" | "sending" | null; onPatch: (id: string, patch: Partial<Post>) => void; onDelete: (id: string) => void; onSwap: () => void; onUnpin: () => void; onPublish: () => void }) {
+function PostRow({ p, handle, limit, publishing, phase, onPatch, onDelete, onSwap, onUnpin, onPublish, onReopen, team }: { p: Post; handle: string | null; limit: number | null; onReopen: () => void; team: { me: string; members: Mentionable[] }; publishing: boolean; phase: "saving" | "sending" | null; onPatch: (id: string, patch: Partial<Post>) => void; onDelete: (id: string) => void; onSwap: () => void; onUnpin: () => void; onPublish: () => void }) {
   const { date, time } = localParts(p.scheduled_at);
   const [open, setOpen] = useState(false);
   const [openScript, setOpenScript] = useState(false);
   const [history, setHistory] = useState(false);
+  const [talk, setTalk] = useState(false);
   const rounds = roundInfo(p.adjust_count, limit);
   const [confirmPub, setConfirmPub] = useState(false);
   const cv = coverOf(p);
@@ -513,6 +520,7 @@ function PostRow({ p, handle, limit, publishing, phase, onPatch, onDelete, onSwa
         <div className="mt-2 flex flex-wrap items-center gap-4 text-xs font-semibold">
           <button className={p.caption?.trim() || open ? "text-mute hover:text-ink" : "text-accent hover:underline"} onClick={() => setOpen(!open)}>{open ? "Fechar legenda" : p.caption?.trim() ? "Legenda do Instagram ✓" : "+ Legenda do Instagram"}</button>
           <button className={p.script?.trim() || openScript ? "text-mute hover:text-ink" : "text-accent hover:underline"} onClick={() => setOpenScript(!openScript)}>{openScript ? "Fechar roteiro" : p.script?.trim() ? "Roteiro ✓" : "+ Roteiro"}</button>
+          <button className="text-mute hover:text-ink" onClick={() => setTalk(!talk)}>{talk ? "Fechar conversa" : "Conversa da equipe"}</button>
           <button className="text-mute hover:text-ink" onClick={() => setHistory(!history)}>{history ? "Fechar histórico" : "Histórico"}</button>
           <button className="text-mute hover:text-ink" onClick={onSwap}>{p.kind === "reels" ? "Trocar vídeo ou capa" : p.kind === "carrossel" ? "Lâminas" : "Trocar arte"} · colar link</button>
           {!!p.pins?.length && <button className="text-accent hover:underline" onClick={onUnpin} title="Na próxima leitura do Drive, volta a seguir o número do arquivo">Trocado à mão · desfazer</button>}
@@ -557,6 +565,7 @@ function PostRow({ p, handle, limit, publishing, phase, onPatch, onDelete, onSwa
           </div>
         )}
         {history && <PostHistory postId={p.id} />}
+        {talk && <PostComments postId={p.id} team={team} />}
         {openScript && <textarea aria-label="Roteiro" placeholder="Roteiro ou briefing: cenas, texto falado, referências. O cliente vê na aprovação do cronograma." className="field mt-2 min-h-24" value={p.script || ""} onChange={(e) => onPatch(p.id, { script: e.target.value })} />}
         {!open && p.caption?.trim() && <p className="mt-1 line-clamp-1 text-xs text-mute" title={p.caption}>Legenda: {p.caption}</p>}
       </div>
@@ -811,5 +820,43 @@ function PostHistory({ postId }: { postId: string }) {
         );
       })}
     </ol>
+  );
+}
+
+type PComment = { id: string; user_id: string | null; body: string; created_at: string };
+/** Conversa interna sobre o post (o cliente não vê). @ avisa a pessoa marcada; quem está no card recebe aviso de cada comentário. */
+function PostComments({ postId, team }: { postId: string; team: { me: string; members: Mentionable[] } }) {
+  const [rows, setRows] = useState<PComment[] | null>(null);
+  const [err, setErr] = useState("");
+  const load = () => supabase.from("post_comments").select("id,user_id,body,created_at").eq("post_id", postId).order("created_at")
+    .then(({ data }) => setRows((data as PComment[]) || []));
+  useEffect(() => { load(); }, [postId]); // eslint-disable-line react-hooks/exhaustive-deps
+  const name = (uid: string | null) => { const m = team.members.find((x) => x.user_id === uid); return m ? m.name?.trim() || m.email.split("@")[0] : "Alguém"; };
+  const send = async (body: string, mentions: string[]) => {
+    setErr("");
+    const { error } = await supabase.from("post_comments").insert({ post_id: postId, body, mentions });
+    if (error) { setErr("Não deu para enviar. Tente de novo."); return false; }
+    await load();
+    return true;
+  };
+  const remove = async (id: string) => { await supabase.from("post_comments").delete().eq("id", id); load(); };
+  return (
+    <div className="mt-2 rounded-lg border border-line p-3">
+      <p className="text-xs font-semibold text-mute">Conversa da equipe · o cliente não vê</p>
+      {!rows ? <p className="mt-2 text-xs text-mute">Carregando…</p> : (
+        <ul className="mt-2 grid gap-2.5">
+          {rows.map((c) => (
+            <li key={c.id}>
+              <p className="text-xs text-mute"><b className="text-ink">{name(c.user_id)}</b> · {relT(c.created_at)}
+                {c.user_id === team.me && <button className="ml-2 hover:text-bad" onClick={() => remove(c.id)}>apagar</button>}</p>
+              <CommentText body={c.body} members={team.members} />
+            </li>
+          ))}
+          {rows.length === 0 && <li className="text-xs text-mute">Nenhum comentário ainda. Use @ para chamar alguém.</li>}
+        </ul>
+      )}
+      <MentionBox members={team.members} me={team.me} onSend={send} />
+      {err && <p className="mt-1 text-xs text-bad" role="alert">{err}</p>}
+    </div>
   );
 }

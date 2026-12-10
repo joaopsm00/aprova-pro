@@ -1,4 +1,5 @@
 "use client";
+import MentionBox, { CommentText } from "@/components/MentionBox";
 import { useEffect, useState } from "react";
 import Sheet from "@/components/Sheet";
 import DeleteButton from "@/components/Confirm";
@@ -20,7 +21,6 @@ export default function TaskDetail({ task, b, onClose, onChanged }: { task: Task
   const [comments, setComments] = useState<Comment[]>([]);
   const [events, setEvents] = useState<Ev[]>([]);
   const [newItem, setNewItem] = useState("");
-  const [msg, setMsg] = useState("");
   const [err, setErr] = useState("");
   const [tab, setTab] = useState<"comentarios" | "historico">("comentarios");
 
@@ -87,13 +87,11 @@ export default function TaskDetail({ task, b, onClose, onChanged }: { task: Task
     if (!fail(error)) onChanged();
   };
 
-  const comment = async (e: React.FormEvent) => {
-    e.preventDefault();
-    const body = msg.trim().slice(0, 4000);
-    if (!body) return;
-    setMsg("");
-    const { error } = await supabase.from("task_comments").insert({ task_id: t.id, body, user_id: b.me });
-    if (!fail(error)) loadExtra();
+  const comment = async (body: string, mentions: string[]) => {
+    const { error } = await supabase.from("task_comments").insert({ task_id: t.id, body, user_id: b.me, mentions });
+    if (fail(error)) return false;
+    loadExtra();
+    return true;
   };
   const removeComment = async (id: string) => {
     const { error } = await supabase.from("task_comments").delete().eq("id", id);
@@ -210,18 +208,13 @@ export default function TaskDetail({ task, b, onClose, onChanged }: { task: Task
                     <div className="min-w-0 flex-1">
                       <p className="text-xs text-mute"><b className="text-ink">{name(c.user_id)}</b> · {relTime(c.created_at)}
                         {c.user_id === b.me && <button className="ml-2 hover:text-bad" onClick={() => removeComment(c.id)}>apagar</button>}</p>
-                      <p className="mt-0.5 whitespace-pre-wrap break-words text-sm">{c.body}</p>
+                      <CommentText body={c.body} members={b.members} />
                     </div>
                   </li>
                 ))}
-                {comments.length === 0 && <li className="text-sm text-mute">Nenhum comentário. Quem está na demanda recebe aviso de cada comentário novo.</li>}
+                {comments.length === 0 && <li className="text-sm text-mute">Nenhum comentário. Quem está na demanda recebe aviso de cada comentário novo; use @ para chamar mais alguém.</li>}
               </ul>
-              <form className="mt-3 flex gap-2" onSubmit={comment}>
-                <textarea className="field min-h-11 resize-none py-2" rows={1} placeholder="Escrever comentário" value={msg} maxLength={4000}
-                  onChange={(e) => setMsg(e.target.value)} aria-label="Comentário"
-                  onKeyDown={(e) => { if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) comment(e); }} />
-                <button className="btn-pri shrink-0" disabled={!msg.trim()}>Enviar</button>
-              </form>
+              <MentionBox members={b.members} me={b.me} onSend={comment} />
             </>
           ) : (
             <ul className="mt-3 grid gap-2 text-sm">
