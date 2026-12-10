@@ -5,6 +5,7 @@ import { supabase, type Agency } from "@/lib/supabase";
 import { thumb } from "@/lib/drive";
 import MetaPortfolio from "@/components/MetaPortfolio";
 import AgencyInvites from "@/components/AgencyInvites";
+import NotifyPrefs from "@/components/NotifyPrefs";
 
 type Member = { user_id: string; email: string; role: string };
 
@@ -100,6 +101,7 @@ function Team() {
           <p className="mt-4 text-sm text-mute">Só o dono da conta convida ou remove pessoas da equipe.</p>
         )}
       </section>
+      <NotifyPrefs />
       <MetaPortfolio />
       <AgencyInvites />
     </div>
