@@ -2,7 +2,7 @@
 import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 import Shell from "@/components/Shell";
-import { supabase, type Kind } from "@/lib/supabase";
+import { supabase, getMe, type Kind } from "@/lib/supabase";
 import { MONTHS, WEEKDAYS, addDays, fmtDate, fmtTime, mondayOf } from "@/lib/dates";
 import { KIND_LABEL } from "@/lib/drive";
 import { spDay } from "@/lib/tasks";
@@ -43,7 +43,7 @@ function Calendar() {
   // Cada pessoa abre o calendário no próprio filtro; a escolha fica salva neste navegador.
   const setFWho = (v: string) => { setFWhoRaw(v); try { localStorage.setItem("cal-who", v || "all"); } catch {} };
   useEffect(() => {
-    supabase.auth.getUser().then(({ data }) => {
+    getMe().then(({ data }) => {
       const id = data.user?.id || "";
       setMe(id);
       let saved: string | null = null;

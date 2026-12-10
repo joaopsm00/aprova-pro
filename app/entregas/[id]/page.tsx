@@ -12,7 +12,7 @@ import MentionBox, { CommentText } from "@/components/MentionBox";
 import type { Mentionable } from "@/lib/mentions";
 import { relTime as relT } from "@/lib/dates";
 import { changedParts, reviewText, roundInfo, roundLimit } from "@/lib/rounds";
-import { supabase, type Client, type Delivery, type Folders, type Kind, type Media, type Post, type Review } from "@/lib/supabase";
+import { supabase, getMe, type Client, type Delivery, type Folders, type Kind, type Media, type Post, type Review } from "@/lib/supabase";
 import { KIND_LABEL, GROUP_FIELDS, coverOf, driveLinks, folderId, folderUrl, groupsOf, isImageEntry, keepPins, linkTarget, natural, partLinks, plan, ratioIssue, readSubfolders, thumb, viewUrl, type Entry, type Group } from "@/lib/drive";
 import { WEEKDAYS, weekdayOf, addDays, dayKey, ddmm, fmtDate, localParts, mondayOf, relTime, toIso } from "@/lib/dates";
 
@@ -57,7 +57,7 @@ function Editor() {
       if (!del) return;
       const { data: ev } = await supabase.from("client_events").select("id,kind,name,detail,created_at").eq("delivery_id", id).order("created_at", { ascending: false }).limit(20);
       setEvents(ev || []);
-      Promise.all([supabase.auth.getUser(), supabase.from("members").select("user_id,email,name")]).then(([u, m]) =>
+      Promise.all([getMe(), supabase.from("members").select("user_id,email,name")]).then(([u, m]) =>
         setTeam({ me: u.data.user?.id || "", members: (m.data as Mentionable[]) || [] }));
       const [cl, ps, ag] = await Promise.all([
         supabase.from("clients").select("*").eq("id", del.client_id).single(),

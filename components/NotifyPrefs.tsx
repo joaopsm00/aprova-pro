@@ -1,6 +1,6 @@
 "use client";
 import { useEffect, useState } from "react";
-import { supabase } from "@/lib/supabase";
+import { supabase, getMe } from "@/lib/supabase";
 
 // Tipos de aviso que a pessoa pode desligar, agrupados como ela pensa neles.
 const GROUPS: { title: string; items: { kinds: string[]; label: string; hint?: string }[] }[] = [
@@ -30,7 +30,7 @@ export default function NotifyPrefs() {
   const [err, setErr] = useState("");
   useEffect(() => {
     (async () => {
-      const { data: u } = await supabase.auth.getUser();
+      const { data: u } = await getMe();
       const { data } = await supabase.from("members").select("notify_muted").eq("user_id", u.user?.id || "").maybeSingle();
       setMuted((data as { notify_muted?: string[] } | null)?.notify_muted ?? []);
     })();

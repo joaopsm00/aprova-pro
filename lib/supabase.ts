@@ -89,3 +89,6 @@ export type Review = {
   note: string | null; round: number; who: string | null; by_team: boolean; created_at: string;
   snapshot: { title?: string | null; caption?: string | null; script?: string | null; scheduled_at?: string | null; cover_id?: string | null; video_id?: string | null; media?: { id: string }[] };
 };
+
+/** Usuário logado sem ir ao servidor (lê a sessão guardada). Mesmo formato de auth.getUser(). */
+export const getMe = async () => ({ data: { user: (await supabase.auth.getSession()).data.session?.user ?? null } });

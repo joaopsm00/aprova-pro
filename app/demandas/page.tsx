@@ -6,7 +6,7 @@ import Avatar from "@/components/Avatar";
 import TaskDetail from "@/components/TaskDetail";
 import TaskSettings from "@/components/TaskSettings";
 import TaskCalendar, { type CalPost } from "@/components/TaskCalendar";
-import { supabase } from "@/lib/supabase";
+import { supabase, getMe } from "@/lib/supabase";
 import { fmtDate, fmtTime } from "@/lib/dates";
 import { coverOf, thumb } from "@/lib/drive";
 import { useDrag } from "@/lib/useDrag";
@@ -46,7 +46,7 @@ function Demandas() {
   const ready = useRef(false);
 
   const load = useCallback(async () => {
-    const { data: u } = await supabase.auth.getUser();
+    const { data: u } = await getMe();
     const [c, g, l, m, cl, t, p] = await Promise.all([
       supabase.from("task_columns").select("id,name,color,position,role,start_kinds").order("position"),
       supabase.from("label_groups").select("id,name,position,exclusive").order("position"),

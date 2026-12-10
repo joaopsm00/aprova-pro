@@ -2,7 +2,7 @@
 import { useEffect, useState } from "react";
 import { cleanPhone } from "@/lib/gravacao";
 import Shell from "@/components/Shell";
-import { supabase, type Agency } from "@/lib/supabase";
+import { supabase, getMe, type Agency } from "@/lib/supabase";
 import { thumb } from "@/lib/drive";
 import MetaPortfolio from "@/components/MetaPortfolio";
 import AgencyInvites from "@/components/AgencyInvites";
@@ -31,7 +31,7 @@ function Team() {
       supabase.from("members").select("*,cargo:cargos(*)").order("created_at")
         .then((r) => (r.error ? supabase.from("members").select("*").order("created_at") : r)),
       supabase.from("invites").select("email").order("created_at"),
-      supabase.auth.getUser(),
+      getMe(),
       supabase.from("cargos").select("*").order("position").order("created_at"),
     ]);
     setCargos((c.data as CargoRow[]) || []); setHasCargos(!c.error);
