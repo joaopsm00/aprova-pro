@@ -73,6 +73,7 @@ function Team() {
   const hasCargo = hasCargos;
   const isManager = hasCargos ? accessOf(meRow?.role, meRow?.cargo).manage : isOwner;
   const [memErr, setMemErr] = useState("");
+  const [copied, setCopied] = useState(false);
   const setProfile = async (uid: string, name: string | null, cargo?: string | null) => {
     setMemErr("");
     const setCargo = cargo !== undefined;
@@ -112,43 +113,40 @@ function Team() {
         </fieldset>
       </form>
 
-      <section className="card p-6">
-        <h2 className="text-2xl font-extrabold tracking-tight">Equipe</h2>
-        <p className="text-sm text-mute">Convide pelo e-mail. A pessoa entra em <b className="text-ink">{origin}/login</b>, clica em “Primeiro acesso” e cria a senha.</p>
-        <ul className="mt-4 divide-y divide-line">
+      <section className="card min-w-0 p-6">
+        <div className="flex items-baseline justify-between gap-3">
+          <h2 className="text-2xl font-extrabold tracking-tight">Equipe</h2>
+          <span className="text-sm text-mute">{members.length} {members.length === 1 ? "pessoa" : "pessoas"}</span>
+        </div>
+        <ul className="mt-4 grid gap-2">
           {members.map((m) => (
-            <li key={m.user_id} className="flex flex-wrap items-center gap-x-3 gap-y-1.5 py-2.5">
-              <div className="min-w-0 flex-1">
-                {hasCargo && (isManager || m.user_id === me) ? (
-                  <input className="field h-9 py-1 text-sm" placeholder="Nome" aria-label={`Nome de ${m.email}`} defaultValue={m.name || ""}
-                    onBlur={(e) => { if ((e.target.value.trim() || null) !== (m.name || null)) setProfile(m.user_id, e.target.value); }} />
-                ) : <span className="block truncate font-semibold">{m.name || m.email.split("@")[0]}</span>}
-                <span className="mt-0.5 block truncate text-xs text-mute">{m.email}</span>
-              </div>
-              {hasCargo && m.role !== "owner" && (isManager && m.user_id !== me ? (
-                <select className="field h-9 w-auto py-1 text-sm" aria-label={`Cargo de ${m.email}`} value={m.cargo_id || ""} onChange={(e) => setProfile(m.user_id, null, e.target.value || null)}>
-                  <option value="">Sem cargo (vê tudo)</option>
-                  {cargos.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
-                </select>
-              ) : <span className="chip bg-ink/5">{m.cargo?.name || "Sem cargo"}</span>)}
-              {m.role === "owner" && <span className="chip bg-accent/10 text-accent">Dono</span>}
-              {isOwner && m.user_id !== me && <button className="text-sm font-semibold text-bad" onClick={() => remove(m.user_id)}>Remover</button>}
-            </li>
+            <MemberRow key={m.user_id} m={m} me={me} cargos={cargos} hasCargo={hasCargo} isManager={isManager} canRemove={isOwner && m.user_id !== me}
+              onName={(v) => setProfile(m.user_id, v)} onCargo={(v) => setProfile(m.user_id, null, v)} onRemove={() => { if (window.confirm(`Remover ${m.name || m.email} da equipe?`)) remove(m.user_id); }} />
           ))}
           {invites.map((em) => (
-            <li key={em} className="flex items-center gap-3 py-2.5 text-mute">
-              <span className="min-w-0 flex-1 truncate">{em}</span>
-              <span className="chip bg-warn/10 text-warn">Convidado</span>
-              {isOwner && <button className="text-sm font-semibold hover:text-bad" onClick={() => uninvite(em)}>Cancelar</button>}
+            <li key={em} className="flex items-center gap-3 rounded-xl border border-dashed border-line px-3 py-2.5">
+              <span className="grid size-10 shrink-0 place-items-center rounded-full border border-dashed border-mute/50 text-mute">@</span>
+              <span className="min-w-0 flex-1">
+                <span className="block truncate text-sm font-semibold text-ink">{em}</span>
+                <span className="block text-xs text-warn">Convite enviado · ainda não entrou</span>
+              </span>
+              {isManager && <button className="rounded-lg px-2.5 py-1.5 text-xs font-semibold text-mute hover:bg-bad/10 hover:text-bad" onClick={() => uninvite(em)}>Cancelar</button>}
             </li>
           ))}
         </ul>
         {memErr && <p className="mt-2 text-sm text-bad">{memErr}</p>}
         {isManager ? (
-          <form className="mt-4 flex gap-2" onSubmit={invite}>
-            <input className="field" type="email" placeholder="email@da-social-media.com" value={email} onChange={(e) => setEmail(e.target.value)} aria-label="E-mail para convidar" />
-            <button className="btn-pri shrink-0">Convidar</button>
-          </form>
+          <div className="mt-5 rounded-xl border border-line bg-paper/50 p-4">
+            <p className="text-sm font-bold">Convidar pessoa</p>
+            <form className="mt-2 flex gap-2" onSubmit={invite}>
+              <input className="field" type="email" placeholder="email@exemplo.com" value={email} onChange={(e) => setEmail(e.target.value)} aria-label="E-mail para convidar" />
+              <button className="btn-pri shrink-0">Convidar</button>
+            </form>
+            <p className="mt-2 text-xs text-mute">
+              A pessoa abre <button type="button" className="font-semibold text-accent hover:underline" onClick={() => { navigator.clipboard?.writeText(`${origin}/login`); setCopied(true); setTimeout(() => setCopied(false), 1500); }}>
+                {copied ? "link copiado ✓" : "o link de acesso (copiar)"}</button>, clica em “Primeiro acesso” e cria a senha.
+            </p>
+          </div>
         ) : (
           <p className="mt-4 text-sm text-mute">Só quem gerencia a agência convida pessoas.</p>
         )}
@@ -158,6 +156,56 @@ function Team() {
       <MetaPortfolio />
       <AgencyInvites />
     </div>
+  );
+}
+
+/** Uma pessoa da equipe: inicial, nome (editável), e-mail, cargo e remover. */
+function MemberRow({ m, me, cargos, hasCargo, isManager, canRemove, onName, onCargo, onRemove }: {
+  m: Member; me: string; cargos: CargoRow[]; hasCargo: boolean; isManager: boolean; canRemove: boolean;
+  onName: (v: string) => void; onCargo: (v: string | null) => void; onRemove: () => void;
+}) {
+  const [editing, setEditing] = useState(false);
+  const [val, setVal] = useState(m.name || "");
+  const shown = m.name || m.email.split("@")[0];
+  const canName = hasCargo && (isManager || m.user_id === me);
+  const save = () => { setEditing(false); if ((val.trim() || null) !== (m.name || null)) onName(val); };
+  return (
+    <li className="flex flex-wrap items-center gap-3 rounded-xl border border-line bg-raised px-3 py-2.5">
+      <span className={`grid size-10 shrink-0 place-items-center rounded-full text-sm font-extrabold ${m.role === "owner" ? "bg-gradient-to-br from-accent to-accent2 text-[#1a0d00]" : "bg-paper text-ink"}`}>
+        {(shown[0] || "?").toUpperCase()}
+      </span>
+      <span className="min-w-0 flex-1">
+        {editing ? (
+          <input autoFocus className="field h-8 py-0.5 text-sm" placeholder="Nome" aria-label={`Nome de ${m.email}`} value={val}
+            onChange={(e) => setVal(e.target.value)} onBlur={save} onKeyDown={(e) => { if (e.key === "Enter") save(); if (e.key === "Escape") { setVal(m.name || ""); setEditing(false); } }} />
+        ) : (
+          <span className="flex min-w-0 items-center gap-1.5">
+            <span className="truncate font-bold text-ink">{shown}</span>
+            {m.user_id === me && <span className="shrink-0 text-xs text-mute">(você)</span>}
+            {canName && (
+              <button className="shrink-0 rounded p-1 text-mute hover:bg-paper hover:text-accent" onClick={() => { setVal(m.name || ""); setEditing(true); }} aria-label={`Editar nome de ${m.email}`} title="Editar nome">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="size-3.5" aria-hidden><path d="M12 20h9M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z" /></svg>
+              </button>
+            )}
+          </span>
+        )}
+        <span className="block truncate text-xs text-mute">{m.email}</span>
+      </span>
+      <span className="flex shrink-0 items-center gap-1.5">
+        {m.role === "owner" ? <span className="chip bg-accent/10 text-accent">Dono</span>
+          : hasCargo && (isManager && m.user_id !== me ? (
+            <select className="field h-9 w-auto py-1 text-sm" aria-label={`Cargo de ${m.email}`} value={m.cargo_id || ""} onChange={(e) => onCargo(e.target.value || null)}>
+              <option value="">Sem cargo</option>
+              {cargos.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+            </select>
+          ) : <span className="chip bg-paper text-ink">{m.cargo?.name || "Sem cargo"}</span>)}
+        {canRemove && (
+          <button className="grid size-9 place-items-center rounded-lg text-mute hover:bg-bad/10 hover:text-bad" onClick={onRemove} aria-label={`Remover ${m.email}`} title="Remover da equipe">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="size-4" aria-hidden><path d="M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6M10 11v6M14 11v6" /></svg>
+          </button>
+        )}
+      </span>
+    </li>
   );
 }
 

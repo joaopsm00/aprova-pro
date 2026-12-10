@@ -26,10 +26,16 @@ export function eventText(kind: string, name: string | null, client: string, tit
 }
 
 /** Menu da conta: e-mail, ativar avisos do navegador e sair. Fecha ao clicar fora ou com Esc. */
-function UserMenu({ email, askNotify, onOut }: { email: string; askNotify: boolean; onOut: () => void }) {
+const Ico = ({ d }: { d: string }) => (
+  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="size-4 shrink-0" aria-hidden><path d={d} /></svg>
+);
+
+/** Menu da conta: quem é, cargo, avisos do navegador, equipe e sair. Fecha ao clicar fora ou com Esc. */
+function UserMenu({ email, name, cargo, askNotify, canTeam, onOut }: { email: string; name: string; cargo: string; askNotify: boolean; canTeam: boolean; onOut: () => void }) {
   const [open, setOpen] = useState(false);
   const [ask, setAsk] = useState(askNotify);
   const box = useRef<HTMLDivElement>(null);
+  useEffect(() => setAsk(askNotify), [askNotify]);
   useEffect(() => {
     if (!open) return;
     const close = (e: MouseEvent | KeyboardEvent) => {
@@ -38,24 +44,47 @@ function UserMenu({ email, askNotify, onOut }: { email: string; askNotify: boole
     document.addEventListener("mousedown", close); document.addEventListener("keydown", close);
     return () => { document.removeEventListener("mousedown", close); document.removeEventListener("keydown", close); };
   }, [open]);
-  const letter = (email[0] || "?").toUpperCase();
+  const shown = name || email.split("@")[0];
+  const letter = (shown[0] || "?").toUpperCase();
+  const item = "flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-left text-sm font-semibold transition-colors";
   return (
     <div ref={box} className="relative">
-      <button onClick={() => setOpen(!open)} aria-expanded={open} aria-label="Sua conta"
-        className={`relative grid size-9 place-items-center rounded-full border text-sm font-bold text-ink transition ${open ? "border-accent bg-accent/10" : "border-line bg-raised hover:border-mute/60"}`}>
+      <button onClick={() => setOpen(!open)} aria-expanded={open} aria-haspopup="menu" aria-label="Sua conta"
+        className={`relative grid size-9 place-items-center rounded-full bg-gradient-to-br from-accent to-accent2 text-sm font-extrabold text-[#1a0d00] ring-2 transition ${open ? "ring-accent/60" : "ring-transparent hover:ring-accent/40"}`}>
         {letter}
-        {ask && <span className="absolute -right-0.5 -top-0.5 size-2.5 rounded-full border-2 border-[#0f0d0c] bg-accent" />}
+        {ask && <span className="absolute -right-0.5 -top-0.5 size-3 rounded-full border-2 border-[#0f0d0c] bg-ok" aria-label="Avisos desligados" />}
       </button>
       {open && (
-        <div className="card absolute right-0 top-11 z-30 w-64 p-1.5 shadow-2xl shadow-black/60">
-          <p className="truncate px-3 py-2 text-xs text-mute" title={email}>{email}</p>
-          {ask && (
-            <button className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-sm font-semibold text-accent hover:bg-paper"
-              onClick={async () => { await Notification.requestPermission(); setAsk(Notification.permission === "default"); }}>
-              <span className="size-2 rounded-full bg-accent" /> Ativar avisos no navegador
+        <div role="menu" className="absolute right-0 top-12 z-30 w-72 origin-top-right overflow-hidden rounded-2xl border border-line bg-card shadow-2xl shadow-black/70">
+          <div className="flex items-center gap-3 border-b border-line bg-paper/60 px-4 py-4">
+            <span className="grid size-11 shrink-0 place-items-center rounded-full bg-gradient-to-br from-accent to-accent2 text-lg font-extrabold text-[#1a0d00]">{letter}</span>
+            <span className="min-w-0">
+              <span className="block truncate font-bold text-ink">{shown}</span>
+              <span className="block truncate text-xs text-mute" title={email}>{email}</span>
+              {cargo && <span className="mt-1 inline-block rounded-full bg-accent/10 px-2 py-0.5 text-[11px] font-bold text-accent">{cargo}</span>}
+            </span>
+          </div>
+          <div className="grid gap-0.5 p-1.5">
+            {ask && (
+              <button role="menuitem" className={`${item} text-ink hover:bg-paper`}
+                onClick={async () => { await Notification.requestPermission(); setAsk(Notification.permission === "default"); }}>
+                <span className="grid size-8 place-items-center rounded-lg bg-ok/10 text-ok"><Ico d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9M10.3 21a1.94 1.94 0 0 0 3.4 0" /></span>
+                <span className="min-w-0"><span className="block">Ativar avisos</span><span className="block text-xs font-normal text-mute">Alertas mesmo com a aba fechada</span></span>
+              </button>
+            )}
+            {canTeam && (
+              <Link role="menuitem" href="/equipe" onClick={() => setOpen(false)} className={`${item} text-ink hover:bg-paper`}>
+                <span className="grid size-8 place-items-center rounded-lg bg-raised text-mute"><Ico d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8M22 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75" /></span>
+                <span className="min-w-0"><span className="block">Equipe e avisos</span><span className="block text-xs font-normal text-mute">Cargos, convites e o que te avisa</span></span>
+              </Link>
+            )}
+          </div>
+          <div className="border-t border-line p-1.5">
+            <button role="menuitem" className={`${item} text-mute hover:bg-bad/10 hover:text-bad`} onClick={onOut}>
+              <span className="grid size-8 place-items-center"><Ico d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9" /></span>
+              Sair
             </button>
-          )}
-          <button className="w-full rounded-lg px-3 py-2 text-left text-sm font-semibold text-ink hover:bg-paper" onClick={onOut}>Sair</button>
+          </div>
         </div>
       )}
     </div>
@@ -67,6 +96,7 @@ export default function Shell({ children }: { children: React.ReactNode }) {
   const [email, setEmail] = useState("");
   const [uid, setUid] = useState("");
   const [access, setAccess] = useState<Access>(accessOf("member", null));
+  const [me, setMe] = useState({ name: "", cargo: "" });
   const [toasts, setToasts] = useState<Toast[]>([]);
   const router = useRouter();
   const path = usePathname();
@@ -79,9 +109,10 @@ export default function Shell({ children }: { children: React.ReactNode }) {
       if (!s) { setState("out"); router.replace(`/login?next=${encodeURIComponent(path)}`); return; }
       setEmail(s.user.email || "");
       setUid(s.user.id);
-      let { data: m, error: e1 } = await supabase.from("members").select("role,cargo:cargos(*)").eq("user_id", s.user.id).maybeSingle();
+      let { data: m, error: e1 } = await supabase.from("members").select("role,name,cargo:cargos(*)").eq("user_id", s.user.id).maybeSingle();
       if (e1) ({ data: m } = await supabase.from("members").select("role").eq("user_id", s.user.id).maybeSingle()); // banco sem cargos ainda
-      const row = m as { role: string; cargo: CargoRow | null } | null;
+      const row = m as { role: string; name?: string | null; cargo?: CargoRow | null } | null;
+      setMe({ name: row?.name || "", cargo: row?.role === "owner" ? "Dono" : row?.cargo?.name || "" });
       const a = accessOf(row?.role, row?.cargo);
       setAccess(a);
       // tela fora do cargo: volta para a primeira tela permitida
@@ -160,7 +191,7 @@ export default function Shell({ children }: { children: React.ReactNode }) {
           <div className="ml-auto flex shrink-0 items-center gap-2.5 text-sm text-mute sm:gap-3">
             <SearchBox />
             <Bell userId={uid} />
-            <UserMenu email={email} askNotify={askNotify} onOut={out} />
+            <UserMenu email={email} name={me.name} cargo={me.cargo} askNotify={askNotify} canTeam={access.pages.includes("/equipe")} onOut={out} />
           </div>
         </div>
       </header>
