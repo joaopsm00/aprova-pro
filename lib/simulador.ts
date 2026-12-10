@@ -14,12 +14,12 @@ export type ProfileSim = {
 export type SimStatus = "planejado" | "aguardando" | "aprovado" | "agendado" | "publicado" | "ajuste";
 
 export const SIM_STATUS: Record<SimStatus, { t: string; short: string; hint: string; dot: string; chip: string }> = {
-  planejado: { t: "Planejado", short: "Planejado", hint: "No planejamento, o cliente ainda não recebeu.", dot: "bg-mute", chip: "bg-ink/10 text-ink" },
-  aguardando: { t: "Aguardando aprovação", short: "Aguardando", hint: "Enviado ao cliente, sem resposta ainda.", dot: "bg-warn", chip: "bg-warn/15 text-warn" },
-  aprovado: { t: "Aprovado", short: "Aprovado", hint: "O cliente aprovou. Ainda não está agendado.", dot: "bg-ok", chip: "bg-ok/15 text-ok" },
+  planejado: { t: "Planejado", short: "Planejado", hint: "No planejamento, ainda não enviado para aprovação.", dot: "bg-mute", chip: "bg-ink/10 text-ink" },
+  aguardando: { t: "Aguardando aprovação", short: "Aguardando", hint: "Enviado para aprovação, sem resposta ainda.", dot: "bg-warn", chip: "bg-warn/15 text-warn" },
+  aprovado: { t: "Aprovado", short: "Aprovado", hint: "Aprovado. Ainda não está agendado.", dot: "bg-ok", chip: "bg-ok/15 text-ok" },
   agendado: { t: "Agendado", short: "Agendado", hint: "Aprovado e com publicação automática marcada.", dot: "bg-sky-400", chip: "bg-sky-400/15 text-sky-400" },
   publicado: { t: "Publicado", short: "Publicado", hint: "Publicação confirmada.", dot: "bg-fuchsia-400", chip: "bg-fuchsia-400/15 text-fuchsia-400" },
-  ajuste: { t: "Em ajuste", short: "Em ajuste", hint: "O cliente pediu alteração; voltou para a produção.", dot: "bg-bad", chip: "bg-bad/15 text-bad" },
+  ajuste: { t: "Em ajuste", short: "Em ajuste", hint: "Alteração pedida; voltou para a produção.", dot: "bg-bad", chip: "bg-bad/15 text-bad" },
 };
 
 /** Publicado só com confirmação: pela integração (published_at / ig_media_id) ou marcado como postado pela equipe. */
