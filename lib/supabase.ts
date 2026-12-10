@@ -19,6 +19,9 @@ export type Client = {
   profile_sim?: import("./simulador").ProfileSim | null; // Simulador de Perfil (cabeçalho manual + ordem visual)
   plan_approval?: boolean;
   max_rounds?: number | null; // limite de rodadas de ajuste (vazio = padrão da agência)
+  filmmaker_id?: string | null; // equipe fixa do cliente: as tarefas novas já nascem com eles
+  editor_id?: string | null;
+  designer_id?: string | null;
 };
 
 export type Overview = Client & {

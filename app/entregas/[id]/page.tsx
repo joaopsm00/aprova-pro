@@ -45,7 +45,7 @@ function Editor() {
   const [adding, setAdding] = useState(false);
   const [agencyRem, setAgencyRem] = useState("");
   const [agencyRounds, setAgencyRounds] = useState<number | null>(null);
-  const [cards, setCards] = useState<{ id: string; post_id: string | null; delivery_id: string | null; stage_post_id?: string | null }[]>([]);
+  const [cards, setCards] = useState<{ id: string; post_id: string | null; delivery_id: string | null; recording_delivery_id?: string | null }[]>([]);
   const [team, setTeam] = useState<{ me: string; members: Mentionable[] }>({ me: "", members: [] });
   const [events, setEvents] = useState<{ id: string; kind: string; name: string | null; detail: string | null; created_at: string }[]>([]);
   const pending = useRef<Record<string, Partial<Post>>>({});
@@ -108,11 +108,11 @@ function Editor() {
   const loadCards = async () => {
     const { data: ps } = await supabase.from("posts").select("id").eq("delivery_id", id);
     const ids = ((ps as { id: string }[]) || []).map((x) => x.id);
-    const sel = "id,post_id,delivery_id,stage_post_id";
+    const sel = "id,post_id,delivery_id";
     const [a, b, c2] = await Promise.all([
       supabase.from("tasks").select(sel).eq("delivery_id", id),
       ids.length ? supabase.from("tasks").select(sel).in("post_id", ids) : Promise.resolve({ data: [] }),
-      ids.length ? supabase.from("tasks").select(sel).in("stage_post_id", ids) : Promise.resolve({ data: [] }),
+      supabase.from("tasks").select("id,post_id,delivery_id,recording_delivery_id").eq("recording_delivery_id", id),
     ]);
     setCards([...((a.data as typeof cards) || []), ...((b.data as typeof cards) || []), ...((c2.data as typeof cards) || [])]);
   };
@@ -363,7 +363,8 @@ function Editor() {
   const planCard = cards.find((t) => t.delivery_id === id);
   const postCards = cards.filter((t) => t.post_id);
   const cardOf = (pid: string) => postCards.find((t) => t.post_id === pid)?.id;
-  const recOf = (pid: string) => cards.find((t) => t.stage_post_id === pid)?.id;
+  const recCard = cards.find((t) => t.recording_delivery_id === id)?.id;
+  const recOf = (pid: string) => (posts.find((p) => p.id === pid)?.kind === "reels" ? recCard : undefined);
 
   return (
     <>
@@ -412,8 +413,8 @@ function Editor() {
         <p className="mt-2 text-sm text-mute">
           {planCard && <>Em Demandas: <Link className="font-semibold text-ink underline" href={`/demandas?d=${planCard.id}`}>card da entrega</Link>, com as tarefas de cada post dentro. </>}
           {postCards.length > 0
-            ? <><b className="text-ink">{postCards.length} de {posts.length} posts</b> já viraram tarefas (reels: gravar e editar; artes: criar) · <Link className="font-semibold text-ink underline" href="/demandas">ver no quadro</Link></>
-            : posts.length > 0 && planOpen ? <>Quando o cliente aprovar o cronograma, cada post vira tarefas dentro desse card: reels ganham Gravar e Editar, artes ganham Criar arte.</> : null}
+            ? <><b className="text-ink">{postCards.length} de {posts.length} posts</b> já viraram tarefas (reels: gravação única do mês e depois edição; artes: criar) · <Link className="font-semibold text-ink underline" href="/demandas">ver no quadro</Link></>
+            : posts.length > 0 && planOpen ? <>Quando o cliente aprovar o cronograma, os reels entram numa demanda única de Gravação, com checklist; cada reels marcado como gravado vai para Edição. Artes vão para Design.</> : null}
         </p>
         {(planOpen || !posts.length) && (
           <ImportCronograma deliveryId={id} clientId={c.id} title={d.title} posts={posts} beforeApply={flush} onDone={reloadPosts} />

@@ -380,16 +380,19 @@ function Stat({ label, value, sub, tone }: { label: string; value: string; sub: 
 function EditClient({ c, onClose, onSaved, onDeleted }: { c: Client; onClose: () => void; onSaved: (c: Client) => void; onDeleted: () => void }) {
   const [f, setF] = useState(c);
   const [confirm, setConfirm] = useState(false);
+  const [team, setTeam] = useState<{ user_id: string; email: string; name: string | null }[]>([]);
+  useEffect(() => { supabase.from("members").select("user_id,email,name").then(({ data }) => setTeam((data as typeof team) || [])); }, []);
   const save = async (e: React.FormEvent) => {
     e.preventDefault();
     const { data } = await supabase.from("clients").update({ name: f.name, handle: f.handle?.replace(/^@/, "") || null, color: f.color, archived: f.archived, plan_approval: f.plan_approval !== false, max_rounds: f.max_rounds || null }).eq("id", c.id).select("*").single();
-    if (data) onSaved(data as Client);
+    const t = await supabase.from("clients").update({ filmmaker_id: f.filmmaker_id || null, editor_id: f.editor_id || null, designer_id: f.designer_id || null }).eq("id", c.id).select("*").single();
+    if (t.data) onSaved(t.data as Client); else if (data) onSaved(data as Client);
     onClose();
   };
   const del = async () => { await toTrash("client", c.id); onDeleted(); };
   return (
     <div className="fixed inset-0 z-50 grid place-items-center bg-black/40 p-4" onClick={onClose}>
-      <form className="card w-full max-w-md p-6" onClick={(e) => e.stopPropagation()} onSubmit={save}>
+      <form className="card max-h-[90dvh] w-full max-w-md overflow-y-auto p-6" onClick={(e) => e.stopPropagation()} onSubmit={save}>
         <h2 className="text-xl font-bold">Editar cliente</h2>
         <label className="label mt-5" htmlFor="en">Nome</label>
         <input id="en" className="field" value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} required />
@@ -397,6 +400,20 @@ function EditClient({ c, onClose, onSaved, onDeleted }: { c: Client; onClose: ()
           <div><label className="label" htmlFor="eh">@ do Instagram</label><input id="eh" className="field" value={f.handle || ""} onChange={(e) => setF({ ...f, handle: e.target.value })} /></div>
           <div><label className="label" htmlFor="ec">Cor</label><input id="ec" type="color" className="h-[42px] w-14 rounded-lg border border-line bg-card p-1" value={f.color} onChange={(e) => setF({ ...f, color: e.target.value })} /></div>
         </div>
+        <fieldset className="mt-5">
+          <legend className="label">Equipe do cliente</legend>
+          <p className="-mt-1 mb-2 text-xs text-mute">As tarefas novas já nascem com eles: gravação com o videomaker, edição dos reels com o editor, artes com o designer.</p>
+          <div className="grid gap-2">
+            {([["filmmaker_id", "Videomaker"], ["editor_id", "Editor"], ["designer_id", "Designer"]] as const).map(([k, l]) => (
+              <label key={k} className="grid grid-cols-[96px_minmax(0,1fr)] items-center gap-2 text-sm font-semibold">{l}
+                <select className="field font-normal" value={f[k] || ""} onChange={(e) => setF({ ...f, [k]: e.target.value || null })}>
+                  <option value="">Ninguém fixo</option>
+                  {team.map((m) => <option key={m.user_id} value={m.user_id}>{m.name?.trim() || m.email.split("@")[0]}</option>)}
+                </select>
+              </label>
+            ))}
+          </div>
+        </fieldset>
         <label className="mt-4 flex items-start gap-2 text-sm"><input type="checkbox" className="mt-0.5" checked={f.plan_approval !== false} onChange={(e) => setF({ ...f, plan_approval: e.target.checked })} />
           <span>Cliente aprova o cronograma antes da produção<span className="block text-xs text-mute">Vale para as próximas entregas.</span></span></label>
         <label className="label mt-4" htmlFor="emr">Limite de rodadas de ajuste</label>
@@ -407,7 +424,7 @@ function EditClient({ c, onClose, onSaved, onDeleted }: { c: Client; onClose: ()
         <div className="mt-6 flex flex-wrap items-center justify-end gap-2">
           {!confirm
             ? <button type="button" className="mr-auto text-sm font-semibold text-bad" onClick={() => setConfirm(true)}>Excluir cliente</button>
-            : <button type="button" className="mr-auto text-sm font-semibold text-bad underline" onClick={del}>Confirmar: apaga cliente e todas as entregas</button>}
+            : <button type="button" className="mr-auto text-sm font-semibold text-bad underline" onClick={del}>Confirmar: vai para a lixeira com as entregas</button>}
           <button type="button" className="btn" onClick={onClose}>Cancelar</button>
           <button className="btn-pri">Salvar</button>
         </div>

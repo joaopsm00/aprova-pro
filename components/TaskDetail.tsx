@@ -284,6 +284,7 @@ export default function TaskDetail({ task, b, onClose, onChanged }: { task: Task
 
             <section className="mt-7">
               <h3 className="flex items-center gap-2 text-sm font-extrabold">Checklist {items.length > 0 && <span className="num text-xs font-semibold text-mute">{done}/{items.length}</span>}</h3>
+              {t.title.startsWith("Gravação ·") && <p className="mt-1 text-xs text-mute">Marque cada reels quando gravar: ele vai sozinho para Edição, já com o editor do cliente. Concluir este card marca todos.</p>}
               {items.length > 0 && <div className="mt-2 h-1 overflow-hidden rounded-full bg-paper"><div className="h-full bg-ok transition-all" style={{ width: `${(done / items.length) * 100}%` }} /></div>}
               <ul className="mt-2 grid">
                 {items.map((it) => (
