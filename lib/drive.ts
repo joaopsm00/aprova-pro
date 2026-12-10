@@ -23,6 +23,16 @@ export function linkTarget(link: string): { type: "folder" | "file"; id: string 
 }
 export const isImageEntry = (e: Entry) => isImage(e);
 
+/** Vários links colados de uma vez (um por linha, ou separados por espaço/vírgula), na ordem. */
+export function driveLinks(text: string): { targets: { type: "folder" | "file"; id: string }[]; bad: string[] } {
+  const targets: { type: "folder" | "file"; id: string }[] = [], bad: string[] = [];
+  for (const part of text.split(/[\s,;]+/).map((x) => x.trim()).filter(Boolean)) {
+    const t = linkTarget(part);
+    if (t) targets.push(t); else bad.push(part);
+  }
+  return { targets, bad };
+}
+
 export const thumb = (id: string, w = 800) => `https://drive.google.com/thumbnail?id=${id}&sz=w${w}`;
 export const viewUrl = (id: string) => `https://drive.google.com/file/d/${id}/view`;
 export const previewUrl = (id: string) => `https://drive.google.com/file/d/${id}/preview`;
@@ -42,6 +52,11 @@ export const numOf = (name: string) => {
   }
   return null;
 };
+/** "Carrossel 1 - 2.png", "carrossel1_3.jpg", "CARROSSEL 2 lâmina 4.png": lâmina solta de um carrossel. */
+export function looseSlide(name: string): { carousel: number; slide: number } | null {
+  const m = /^carross?el\s*(\d{1,3})\s*(?:[-_.–—]|\s)\s*(?:lamina\s*)?(\d{1,3})(?:\s|\.|$)/.exec(fold(name.replace(/\.[a-z0-9]{2,4}$/i, "")) + " ");
+  return m ? { carousel: +m[1], slide: +m[2] } : null;
+}
 const fold = (s: string) => s.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().trim();
 /**
  * Pasta dentro de Conteúdos: um carrossel, ou uma pasta que agrupa um tipo inteiro.
@@ -110,8 +125,16 @@ export function plan(
   // ou organizado em pastas de tipo (CARROSSEIS/CARROSSEL 1/…, ESTATICOS/1.png…).
   type Cand = { kind: "estatico" | "carrossel"; e: Entry };
   const cands: Cand[] = [];
+  // lâminas soltas na raiz ("Carrossel 1 - 2.png") viram um carrossel, não estáticos
+  const loose = new Map<number, Entry[]>();
   for (const e of conteudos) {
-    if (!e.folder) { if (isImage(e)) cands.push({ kind: "estatico", e }); continue; }
+    if (!e.folder) {
+      if (!isImage(e)) continue;
+      const ls = looseSlide(e.name);
+      if (ls) { if (!loose.has(ls.carousel)) loose.set(ls.carousel, []); loose.get(ls.carousel)!.push(e); }
+      else cands.push({ kind: "estatico", e });
+      continue;
+    }
     const inner = sub[e.id] || [];
     const role = folderRole(e, inner);
     if (role === "grupo-carrossel") {
@@ -131,6 +154,11 @@ export function plan(
     // 1º os que têm número no nome; depois os sem número ocupam os números livres
     const num = new Map<Entry, number>();
     const used = new Set<number>();
+    if (kind === "carrossel") for (const [n, files] of loose) {
+      const slides = [...files].sort((a, b) => (looseSlide(a.name)!.slide - looseSlide(b.name)!.slide) || natural(a, b)).map((f) => ({ id: f.id, name: f.name }));
+      out.push({ kind, number: n, video_id: null, cover_id: slides[0].id, media: slides, folder_id: null });
+      used.add(n);
+    }
     for (const c of list) {
       const n = numOf(c.e.name);
       if (n != null && !used.has(n)) { num.set(c.e, n); used.add(n); }
@@ -168,6 +196,18 @@ export async function readSubfolders(conteudos: Entry[], list: (id: string) => P
   const inner = top.filter((e) => folderRole(e, sub[e.id]) === "grupo-carrossel").flatMap((e) => (sub[e.id] || []).filter((x) => x.folder));
   await Promise.all(inner.map(open));
   return sub;
+}
+
+/** Cada parte do post com o próprio link do Drive (vídeo, capa, cada lâmina), na ordem. */
+export function partLinks(p: { kind: Kind; video_id: string | null; cover_id: string | null; media: Media[]; folder_id: string | null }): { label: string; id: string; url: string }[] {
+  const out: { label: string; id: string; url: string }[] = [];
+  if (p.kind === "reels") {
+    if (p.video_id) out.push({ label: "Vídeo", id: p.video_id, url: viewUrl(p.video_id) });
+    if (p.cover_id) out.push({ label: "Capa", id: p.cover_id, url: viewUrl(p.cover_id) });
+  } else if (p.kind === "carrossel") {
+    (p.media || []).forEach((m, i) => out.push({ label: `Lâmina ${i + 1}`, id: m.id, url: viewUrl(m.id) }));
+  } else if (p.media?.[0]) out.push({ label: "Arte", id: p.media[0].id, url: viewUrl(p.media[0].id) });
+  return out;
 }
 
 export const KIND_LABEL: Record<Kind, string> = { reels: "REELS", estatico: "ESTÁTICO", carrossel: "CARROSSEL" };

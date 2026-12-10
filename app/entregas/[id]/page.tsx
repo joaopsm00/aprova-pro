@@ -5,8 +5,8 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import Shell, { eventText } from "@/components/Shell";
 import DeleteButton from "@/components/Confirm";
 import ImportCronograma from "@/components/ImportCronograma";
-import { supabase, type Client, type Delivery, type Folders, type Kind, type Post } from "@/lib/supabase";
-import { KIND_LABEL, GROUP_FIELDS, coverOf, folderId, folderUrl, groupsOf, isImageEntry, keepPins, linkTarget, natural, plan, ratioIssue, readSubfolders, thumb, viewUrl, type Entry, type Group } from "@/lib/drive";
+import { supabase, type Client, type Delivery, type Folders, type Kind, type Media, type Post } from "@/lib/supabase";
+import { KIND_LABEL, GROUP_FIELDS, coverOf, driveLinks, folderId, folderUrl, groupsOf, isImageEntry, keepPins, linkTarget, natural, partLinks, plan, ratioIssue, readSubfolders, thumb, viewUrl, type Entry, type Group } from "@/lib/drive";
 import { WEEKDAYS, weekdayOf, addDays, dayKey, ddmm, fmtDate, localParts, mondayOf, relTime, toIso } from "@/lib/dates";
 
 const KIND_ORDER: Record<Kind, number> = { reels: 0, carrossel: 1, estatico: 2 };
@@ -216,6 +216,33 @@ function Editor() {
     setSwapping(null);
     return null;
   };
+  // lâminas do carrossel editadas à mão (trocar uma, tirar, adicionar por link): grava a lista e trava a escolha
+  const setSlides = async (p: Post, media: Media[], folder: string | null = null): Promise<string | null> => {
+    await flush();
+    const full = { media, cover_id: media[0]?.id ?? null, folder_id: folder, pins: Array.from(new Set([...(p.pins || []), "asset"])) };
+    const { error } = await supabase.from("posts").update(full).eq("id", p.id);
+    if (error) return "Erro ao salvar. Tente de novo.";
+    setPosts((ps) => ps.map((x) => (x.id === p.id ? { ...x, ...full } as Post : x)));
+    setSwapping((x) => (x && x.id === p.id ? { ...x, ...full } as Post : x));
+    return null;
+  };
+  // links colados (pasta ou arquivos) viram lâminas, na ordem
+  const slidesFromLinks = async (text: string): Promise<{ media?: Media[]; folder?: string | null; err?: string }> => {
+    const { targets, bad } = driveLinks(text);
+    if (bad.length) return { err: `Não parece link do Drive: ${bad.slice(0, 2).join(", ")}${bad.length > 2 ? "…" : ""}` };
+    if (!targets.length) return { err: "Cole pelo menos um link." };
+    const media: Media[] = [];
+    for (const t of targets) {
+      if (t.type === "file") { media.push({ id: t.id, name: `link ${media.length + 1}` }); continue; }
+      let files: Entry[];
+      try { files = await listFolder(t.id); } catch (e) { return { err: e instanceof Error ? e.message : "Não consegui ler a pasta." }; }
+      const imgs = files.filter(isImageEntry).sort(natural);
+      if (!imgs.length) return { err: "Não achei imagens numa das pastas. Confira se está compartilhada por link." };
+      imgs.forEach((f) => media.push({ id: f.id, name: f.name }));
+    }
+    if (media.length > 20) return { err: "O Instagram aceita no máximo 20 lâminas por carrossel." };
+    return { media, folder: targets.length === 1 && targets[0].type === "folder" ? targets[0].id : null };
+  };
   const unpin = async (p: Post) => {
     await supabase.from("posts").update({ pins: [] }).eq("id", p.id);
     setPosts((ps) => ps.map((x) => (x.id === p.id ? { ...x, pins: [] } : x)));
@@ -314,7 +341,7 @@ function Editor() {
       {/* 1. Pastas */}
       <section className="card mt-6 p-5">
         <h2 className="text-lg font-bold">1. Pastas do Drive</h2>
-        <p className="text-sm text-mute">Cole os links. Vídeos e capas casam pelo número (1.mp4 + 1.png = REELS 1). Em Conteúdos, imagem solta vira estático e subpasta vira carrossel; também vale separar em pastas CARROSSEIS (uma subpasta por carrossel) e ESTATICOS.</p>
+        <p className="text-sm text-mute">Cole os links. Vídeos e capas casam pelo número (1.mp4 + 1.png = REELS 1). Em Conteúdos, imagem solta vira estático e subpasta vira carrossel; também vale separar em pastas CARROSSEIS (uma subpasta por carrossel) e ESTATICOS. Lâminas soltas com nome "Carrossel 1 - 2" entram no CARROSSEL 1.</p>
         <div className="mt-4 grid gap-3 md:grid-cols-3">
           {(["videos", "capas", "conteudos"] as const).map((k) => {
             const fid = folderId(folders[k]);
@@ -372,7 +399,7 @@ function Editor() {
         <textarea aria-label="Lembretes" className="field mt-3 min-h-28" placeholder={agencyRem} value={d.reminders ?? ""} onChange={(e) => setD({ ...d, reminders: e.target.value })} onBlur={(e) => saveDelivery({ reminders: e.target.value || null })} />
         <p className="mt-1 text-xs text-mute">Em branco, usa o texto padrão da agência (Equipe e marca).</p>
       </section>
-      {swapping && <SwapModal p={swapping} posts={posts} onPick={swap} onLink={setFromLink} onClose={() => setSwapping(null)} />}
+      {swapping && <SwapModal p={swapping} posts={posts} onPick={swap} onLink={setFromLink} onSlides={setSlides} slidesFromLinks={slidesFromLinks} onClose={() => setSwapping(null)} />}
 
     </>
   );
@@ -416,6 +443,12 @@ function PostRow({ p, handle, publishing, phase, onPatch, onDelete, onSwap, onUn
   const warn = p.kind === "reels" && !p.video_id ? "sem vídeo" : p.kind === "reels" && !p.cover_id ? "sem capa" : p.kind !== "reels" && !p.media.length ? "sem arquivo" : "";
   const canPublish = p.kind === "reels" ? !!p.video_id : !!p.media.length;
   const igHandle = handle?.replace(/^@/, "");
+  const parts = partLinks(p);
+  const [copiedLinks, setCopiedLinks] = useState(false);
+  const copyLinks = async () => {
+    const txt = [`${KIND_LABEL[p.kind]} ${p.number}${p.title ? ` · ${p.title}` : ""}`, ...parts.map((l) => `${l.label}: ${l.url}`)].join("\n");
+    try { await navigator.clipboard.writeText(txt); setCopiedLinks(true); setTimeout(() => setCopiedLinks(false), 2000); } catch {}
+  };
   const fileLink = p.video_id ? viewUrl(p.video_id) : p.folder_id ? folderUrl(p.folder_id) : p.media[0] ? viewUrl(p.media[0].id) : null;
   return (
     <div id={`post-${p.id}`} className="card grid grid-cols-[auto_minmax(0,1fr)] gap-4 p-3 sm:p-4">
@@ -448,9 +481,16 @@ function PostRow({ p, handle, publishing, phase, onPatch, onDelete, onSwap, onUn
           <input aria-label="Data" type="date" className="field" value={date} onChange={(e) => onPatch(p.id, { scheduled_at: toIso(e.target.value, time), ...(e.target.value ? {} : { auto_publish: false }) })} />
           <input aria-label="Horário" type="time" className="field" value={time} disabled={!date} onChange={(e) => onPatch(p.id, { scheduled_at: toIso(date, e.target.value) })} />
         </div>
+        {!!parts.length && (
+          <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs">
+            <span className="text-mute">Links:</span>
+            {parts.map((l) => <a key={`${l.label}-${l.id}`} href={l.url} target="_blank" rel="noopener" className="font-semibold text-ink underline decoration-line underline-offset-2 hover:decoration-ink">{l.label} ↗</a>)}
+            <button className="font-semibold text-mute hover:text-ink" onClick={copyLinks}>{copiedLinks ? "Copiado ✓" : "Copiar links"}</button>
+          </div>
+        )}
         <div className="mt-2 flex flex-wrap items-center gap-4 text-xs font-semibold">
           <button className={p.caption?.trim() || open ? "text-mute hover:text-ink" : "text-accent hover:underline"} onClick={() => setOpen(!open)}>{open ? "Fechar legenda" : p.caption?.trim() ? "Legenda do Instagram ✓" : "+ Legenda do Instagram"}</button>
-          <button className="text-mute hover:text-ink" onClick={onSwap}>{p.kind === "reels" ? "Trocar vídeo ou capa" : "Trocar arte"} · colar link</button>
+          <button className="text-mute hover:text-ink" onClick={onSwap}>{p.kind === "reels" ? "Trocar vídeo ou capa" : p.kind === "carrossel" ? "Lâminas" : "Trocar arte"} · colar link</button>
           {!!p.pins?.length && <button className="text-accent hover:underline" onClick={onUnpin} title="Na próxima leitura do Drive, volta a seguir o número do arquivo">Trocado à mão · desfazer</button>}
           {!p.posted && canPublish && igHandle && (
             <>
@@ -492,7 +532,87 @@ function PostRow({ p, handle, publishing, phase, onPatch, onDelete, onSwap, onUn
   );
 }
 
-function SwapModal({ p, posts, onPick, onLink, onClose }: { p: Post; posts: Post[]; onPick: (a: Post, b: Post, g: Group) => Promise<void>; onLink: (p: Post, g: Group, link: string) => Promise<string | null>; onClose: () => void }) {
+type SlidesFromLinks = (text: string) => Promise<{ media?: Media[]; folder?: string | null; err?: string }>;
+type OnSlides = (p: Post, media: Media[], folder?: string | null) => Promise<string | null>;
+
+/** Lâminas do carrossel uma a uma: cada uma com o próprio link, trocar, tirar, mudar de lugar e adicionar por link. */
+function SlideEditor({ p, onSlides, slidesFromLinks }: { p: Post; onSlides: OnSlides; slidesFromLinks: SlidesFromLinks }) {
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState("");
+  const [text, setText] = useState("");
+  const [editing, setEditing] = useState<number | null>(null);
+  const [one, setOne] = useState("");
+  const media = p.media || [];
+  const save = async (next: Media[], folder: string | null = null) => {
+    setBusy(true); setErr("");
+    const e = await onSlides(p, next, folder);
+    setBusy(false);
+    if (e) setErr(e);
+    return !e;
+  };
+  const move = (i: number, d: number) => {
+    const j = i + d;
+    if (j < 0 || j >= media.length) return;
+    const next = [...media];
+    [next[i], next[j]] = [next[j], next[i]];
+    save(next);
+  };
+  const fromText = async (t: string, mode: "add" | "replace" | number) => {
+    setBusy(true); setErr("");
+    const r = await slidesFromLinks(t);
+    if (r.err || !r.media) { setBusy(false); setErr(r.err || "Erro ao ler os links."); return false; }
+    let next: Media[];
+    if (mode === "replace") next = r.media;
+    else if (mode === "add") next = [...media, ...r.media];
+    else next = [...media.slice(0, mode), ...r.media, ...media.slice(mode + 1)];
+    if (next.length > 20) { setBusy(false); setErr("O Instagram aceita no máximo 20 lâminas por carrossel."); return false; }
+    setBusy(false);
+    return save(next, mode === "replace" ? r.folder ?? null : null);
+  };
+  return (
+    <div className="mt-6 border-t border-line pt-4">
+      <p className="label">Lâminas ({media.length})</p>
+      <p className="text-xs text-mute">Cada lâmina tem o próprio link. Troque, tire ou mude a ordem de uma só; a escolha fica presa a este post, mesmo lendo o Drive de novo.</p>
+      <ol className="mt-3 grid gap-2">
+        {media.map((m, i) => (
+          <li key={`${m.id}-${i}`} className="flex items-center gap-3 rounded-lg border border-line p-2">
+            <a href={viewUrl(m.id)} target="_blank" rel="noopener" className="block h-14 w-11 shrink-0 overflow-hidden rounded bg-line">
+              <img src={thumb(m.id, 160)} alt="" className="size-full object-cover" referrerPolicy="no-referrer" loading="lazy" />
+            </a>
+            <div className="min-w-0 flex-1">
+              <a href={viewUrl(m.id)} target="_blank" rel="noopener" className="text-sm font-semibold hover:underline">Lâmina {i + 1} ↗</a>
+              {editing === i ? (
+                <div className="mt-1 flex gap-2">
+                  <input className="field py-1 text-sm" autoFocus placeholder="Link da nova lâmina" value={one} onChange={(e) => setOne(e.target.value)} />
+                  <button className="btn-pri shrink-0 py-1 text-sm" disabled={busy || !one.trim()} onClick={async () => { if (await fromText(one, i)) { setEditing(null); setOne(""); } }}>{busy ? "…" : "Usar"}</button>
+                  <button className="text-xs text-mute" onClick={() => { setEditing(null); setOne(""); }}>Cancelar</button>
+                </div>
+              ) : <p className="truncate text-xs text-mute">{m.name}</p>}
+            </div>
+            {editing !== i && (
+              <div className="flex shrink-0 items-center gap-2 text-xs font-semibold">
+                <button className="text-mute hover:text-ink disabled:opacity-30" disabled={busy || i === 0} onClick={() => move(i, -1)} aria-label="Subir">↑</button>
+                <button className="text-mute hover:text-ink disabled:opacity-30" disabled={busy || i === media.length - 1} onClick={() => move(i, 1)} aria-label="Descer">↓</button>
+                <button className="text-mute hover:text-ink" disabled={busy} onClick={() => { setEditing(i); setOne(""); }}>Trocar</button>
+                <button className="text-mute hover:text-bad" disabled={busy} onClick={() => save(media.filter((_, j) => j !== i))}>Tirar</button>
+              </div>
+            )}
+          </li>
+        ))}
+      </ol>
+      <label className="label mt-4 block" htmlFor="slides-links">Adicionar por link</label>
+      <p className="text-xs text-mute">Um link por linha, na ordem das lâminas. Também vale o link da pasta do carrossel (entram 1, 2, 3…).</p>
+      <textarea id="slides-links" className="field mt-2 min-h-24 text-sm" placeholder={"https://drive.google.com/file/d/…\nhttps://drive.google.com/file/d/…"} value={text} onChange={(e) => { setText(e.target.value); setErr(""); }} />
+      <div className="mt-2 flex flex-wrap gap-2">
+        <button className="btn-pri" disabled={busy || !text.trim()} onClick={async () => { if (await fromText(text, "add")) setText(""); }}>{busy ? "Lendo…" : "Adicionar no fim"}</button>
+        <button className="btn" disabled={busy || !text.trim()} onClick={async () => { if (await fromText(text, "replace")) setText(""); }}>Substituir todas</button>
+      </div>
+      {err && <p className="mt-1 text-sm font-semibold text-bad">{err}</p>}
+    </div>
+  );
+}
+
+function SwapModal({ p, posts, onPick, onLink, onSlides, slidesFromLinks, onClose }: { p: Post; posts: Post[]; onPick: (a: Post, b: Post, g: Group) => Promise<void>; onLink: (p: Post, g: Group, link: string) => Promise<string | null>; onSlides: OnSlides; slidesFromLinks: SlidesFromLinks; onClose: () => void }) {
   const [link, setLink] = useState("");
   const [linkErr, setLinkErr] = useState("");
   const groups = groupsOf(p.kind);
@@ -525,10 +645,11 @@ function SwapModal({ p, posts, onPick, onLink, onClose }: { p: Post; posts: Post
           ))}
         </div>
         {!others.length && <p className="mt-4 text-sm text-mute">Não há outro {KIND_LABEL[p.kind]} nesta entrega para trocar.</p>}
+        {p.kind === "carrossel" ? <SlideEditor p={p} onSlides={onSlides} slidesFromLinks={slidesFromLinks} /> : (
         <div className="mt-6 border-t border-line pt-4">
           <label className="label" htmlFor="swap-link">Ou cole o link do Drive</label>
           <p className="text-xs text-mute">
-            {g === "video" ? "Link do arquivo de vídeo." : g === "cover" ? "Link da imagem da capa." : p.kind === "carrossel" ? "Link da pasta do carrossel (as lâminas entram em ordem: 1, 2, 3…) ou de uma imagem." : "Link da imagem."}
+            {g === "video" ? "Link do arquivo de vídeo." : g === "cover" ? "Link da imagem da capa." : "Link da imagem."}
             {" "}O arquivo fica preso a este post, mesmo lendo o Drive de novo.
           </p>
           <div className="mt-2 flex gap-2">
@@ -541,6 +662,7 @@ function SwapModal({ p, posts, onPick, onLink, onClose }: { p: Post; posts: Post
           </div>
           {linkErr && <p className="mt-1 text-sm font-semibold text-bad">{linkErr}</p>}
         </div>
+        )}
         <div className="mt-6 flex justify-end"><button className="btn" onClick={onClose}>Fechar</button></div>
       </div>
     </div>
