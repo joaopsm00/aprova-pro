@@ -574,7 +574,7 @@ function PostRow({ p, handle, limit, publishing, phase, onPatch, onDelete, onSwa
         {p.plan_approval === "ajuste" && (
           <p className="mt-2 rounded-lg border border-warn/30 bg-warn/5 px-3 py-2 text-sm">
             <b className="text-warn">Ajuste pedido no cronograma:</b> <span className="whitespace-pre-wrap break-words">“{p.plan_note}”</span>
-            <span className="mt-0.5 block text-xs text-mute">Corrija aqui e toque em “Corrigi · reenviar” na caixa do cronograma, no topo.</span>
+            <button className="btn-pri mt-2 block" onClick={() => window.dispatchEvent(new CustomEvent("plan-fix", { detail: p.id }))}>Corrigir e reenviar</button>
           </p>
         )}
         {!!ratio.length && (

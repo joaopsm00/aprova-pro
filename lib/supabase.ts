@@ -48,6 +48,7 @@ export type Post = {
   approval_note: string | null;
   plan_approval?: "pendente" | "aprovado" | "ajuste";
   plan_note?: string | null;
+  plan_at?: string | null;
   changed_after_approval?: boolean; // conteúdo mudou depois que o cliente aprovou
   adjust_count?: number;
   script?: string | null; // roteiro (cenas, texto falado, referências), aprovado no cronograma

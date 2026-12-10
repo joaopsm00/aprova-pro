@@ -1,8 +1,8 @@
 "use client";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { supabase, type Delivery, type Post } from "@/lib/supabase";
 import { KIND_LABEL } from "@/lib/drive";
-import { fmtDate } from "@/lib/dates";
+import { fmtDate, localParts, toIso } from "@/lib/dates";
 
 /** Etapa do cronograma dentro da entrega: enviar para o cliente aprovar antes de produzir. */
 type PlanEvent = { id: string; kind: string; name: string | null; detail: string | null; created_at: string };
@@ -15,7 +15,14 @@ export default function PlanBar({ d, posts, link, onDelivery, onPosts, events = 
   const [copied, setCopied] = useState(false);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
-  const [confirm, setConfirm] = useState<string | null>(null);
+  const [fixing, setFixing] = useState<string | null>(null);
+  // o aviso de ajuste dentro de cada post também abre a janela de correção
+  useEffect(() => {
+    const on = (e: Event) => setFixing((e as CustomEvent<string>).detail);
+    window.addEventListener("plan-fix", on);
+    return () => window.removeEventListener("plan-fix", on);
+  }, []);
+  const fixPost = posts.find((p) => p.id === fixing && p.plan_approval === "ajuste");
   const [showAsks, setShowAsks] = useState(false);
   const st = d.plan_status || "dispensado";
   if (st === "dispensado") return null;
@@ -34,11 +41,6 @@ export default function PlanBar({ d, posts, link, onDelivery, onPosts, events = 
   const skip = async () => { setBusy(true); await onDelivery({ plan_status: "dispensado" }); await onPosts(); setBusy(false); };
   const asks = events.filter((e) => e.kind === "plan_adjust");
   const go = (pid: string) => document.getElementById(`post-${pid}`)?.scrollIntoView({ behavior: "smooth", block: "center" });
-  const resend = async (p: Post) => {
-    setErr(""); setConfirm(null);
-    const { error } = await supabase.from("posts").update({ plan_approval: "pendente" }).eq("id", p.id);
-    if (error) setErr("Não deu para reenviar. Tente de novo."); else await onPosts();
-  };
 
   return (
     <section className={`card mt-6 p-5 ${st === "aprovado" ? "" : "border-accent/40"}`} aria-label="Cronograma">
@@ -82,18 +84,12 @@ export default function PlanBar({ d, posts, link, onDelivery, onPosts, events = 
                 <p className="mt-0.5 whitespace-pre-wrap break-words text-sm">“{p.plan_note}”</p>
               </div>
               <div className="flex shrink-0 flex-wrap gap-2">
-                <button className="btn" onClick={() => go(p.id)}>Ver o post</button>
-                {confirm === p.id
-                  ? <>
-                      <button className="btn" onClick={() => setConfirm(null)}>Cancelar</button>
-                      <button className="btn-pri" onClick={() => resend(p)}>Sim, reenviar</button>
-                    </>
-                  : <button className="btn" onClick={() => setConfirm(p.id)}>Corrigi · reenviar</button>}
+                <button className="btn" onClick={() => go(p.id)}>Ver na lista</button>
+                <button className="btn-pri" onClick={() => setFixing(p.id)}>Corrigir</button>
               </div>
-              {confirm === p.id && <p className="w-full text-xs text-mute">Já corrigiu? O item volta para o cliente aprovar. O pedido continua guardado no histórico abaixo.</p>}
             </li>
           ))}
-          <li className="text-xs text-mute">Corrija o tema, a legenda ou o roteiro no post (o pedido também aparece no próprio post) e depois toque em reenviar.</li>
+          <li className="text-xs text-mute">“Corrigir” abre o post com o pedido do cliente ao lado. Ao salvar, o item volta para o cliente aprovar.</li>
         </ul>
       )}
       {asks.length > 0 && (
@@ -114,6 +110,73 @@ export default function PlanBar({ d, posts, link, onDelivery, onPosts, events = 
         </div>
       )}
       {err && <p className="mt-2 text-sm text-bad" role="alert">{err}</p>}
+      {fixPost && <PlanFix p={fixPost} onClose={() => setFixing(null)} onSaved={async () => { setFixing(null); await onPosts(); }} />}
     </section>
+  );
+}
+
+/** Janela de correção: o pedido do cliente em cima e os campos do post para alterar e reenviar. */
+function PlanFix({ p, onClose, onSaved }: { p: Post; onClose: () => void; onSaved: () => Promise<void> }) {
+  const start = localParts(p.scheduled_at);
+  const [title, setTitle] = useState(p.title || "");
+  const [date, setDate] = useState(start.date);
+  const [time, setTime] = useState(start.time);
+  const [caption, setCaption] = useState(p.caption || "");
+  const [script, setScript] = useState(p.script || "");
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState("");
+  useEffect(() => {
+    const esc = (e: KeyboardEvent) => { if (e.key === "Escape") onClose(); };
+    window.addEventListener("keydown", esc);
+    return () => window.removeEventListener("keydown", esc);
+  }, [onClose]);
+  const save = async (resend: boolean) => {
+    setBusy(true); setErr("");
+    const patch: Partial<Post> = { title: title.trim() || null, caption, script: script.trim() ? script : null, scheduled_at: date ? toIso(date, time) : null };
+    if (resend) patch.plan_approval = "pendente";
+    const { error } = await supabase.from("posts").update(patch).eq("id", p.id);
+    setBusy(false);
+    if (error) { setErr("Não deu para salvar. Tente de novo."); return; }
+    await onSaved();
+  };
+  return (
+    <div className="fixed inset-0 z-50 grid place-items-center bg-black/60 p-4" onClick={onClose} role="dialog" aria-modal="true" aria-label="Corrigir post do cronograma">
+      <div className="card max-h-[90vh] w-full max-w-2xl overflow-y-auto p-5 sm:p-6" onClick={(e) => e.stopPropagation()}>
+        <div className="flex items-start justify-between gap-3">
+          <h2 className="text-lg font-bold">Corrigir {KIND_LABEL[p.kind]} {p.number}</h2>
+          <button className="text-sm font-semibold text-mute hover:text-ink" onClick={onClose} aria-label="Fechar">✕</button>
+        </div>
+        <div className="mt-3 rounded-xl border border-warn/40 bg-warn/10 p-4">
+          <p className="text-xs font-bold uppercase tracking-[0.08em] text-warn">O cliente pediu</p>
+          <p className="mt-1 whitespace-pre-wrap break-words text-base font-semibold">“{p.plan_note}”</p>
+          {p.plan_at && <p className="mt-1 text-xs text-mute">{fmtDate(p.plan_at, true)}</p>}
+        </div>
+        <div className="mt-4 grid gap-3">
+          <label className="grid gap-1 text-sm font-semibold">Tema
+            <input className="field font-normal" value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Tema do post" />
+          </label>
+          <div className="grid grid-cols-2 gap-3">
+            <label className="grid gap-1 text-sm font-semibold">Data
+              <input type="date" className="field font-normal" value={date} onChange={(e) => setDate(e.target.value)} />
+            </label>
+            <label className="grid gap-1 text-sm font-semibold">Horário
+              <input type="time" className="field font-normal" value={time} disabled={!date} onChange={(e) => setTime(e.target.value)} />
+            </label>
+          </div>
+          <label className="grid gap-1 text-sm font-semibold">Legenda
+            <textarea className="field min-h-[140px] font-normal" value={caption} onChange={(e) => setCaption(e.target.value)} />
+          </label>
+          <label className="grid gap-1 text-sm font-semibold">Roteiro
+            <textarea className="field min-h-[120px] font-normal" value={script} onChange={(e) => setScript(e.target.value)} placeholder="Opcional" />
+          </label>
+        </div>
+        {err && <p className="mt-3 text-sm text-bad" role="alert">{err}</p>}
+        <div className="mt-5 flex flex-wrap justify-end gap-2">
+          <button className="btn" onClick={() => save(false)} disabled={busy}>Só salvar</button>
+          <button className="btn-pri" onClick={() => save(true)} disabled={busy}>{busy ? "Salvando…" : "Salvar e reenviar ao cliente"}</button>
+        </div>
+        <p className="mt-2 text-right text-xs text-mute">Ao reenviar, o item volta para o cliente aprovar. O pedido fica guardado no histórico.</p>
+      </div>
+    </div>
   );
 }
