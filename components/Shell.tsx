@@ -87,6 +87,7 @@ export default function Shell({ children }: { children: React.ReactNode }) {
   const nav = [
     { href: "/", label: "Painel" },
     { href: "/demandas", label: "Demandas" },
+    { href: "/calendario", label: "Calendário" },
     { href: "/equipe", label: "Equipe" },
   ];
   const askNotify = typeof Notification !== "undefined" && Notification.permission === "default";
