@@ -7,6 +7,7 @@ import Logo, { Mark } from "@/components/Logo";
 import Responsavel from "@/components/Responsavel";
 import Bell from "@/components/Bell";
 import SearchBox from "@/components/SearchBox";
+import { focusOnMine, homeFor, navFor } from "@/lib/cargos";
 
 type State = "loading" | "out" | "noaccess" | "ok";
 type Toast = { id: string; text: string; sub: string; href: string; tone: "view" | "ok" | "adj" };
@@ -28,6 +29,7 @@ export default function Shell({ children }: { children: React.ReactNode }) {
   const [state, setState] = useState<State>("loading");
   const [email, setEmail] = useState("");
   const [uid, setUid] = useState("");
+  const [cargo, setCargo] = useState<string | null>(null);
   const [toasts, setToasts] = useState<Toast[]>([]);
   const router = useRouter();
   const path = usePathname();
@@ -40,7 +42,11 @@ export default function Shell({ children }: { children: React.ReactNode }) {
       if (!s) { setState("out"); router.replace(`/login?next=${encodeURIComponent(path)}`); return; }
       setEmail(s.user.email || "");
       setUid(s.user.id);
-      const { data: m } = await supabase.from("members").select("user_id").eq("user_id", s.user.id).maybeSingle();
+      const { data: m } = await supabase.from("members").select("*").eq("user_id", s.user.id).maybeSingle();
+      const c = (m as { cargo?: string } | null)?.cargo || "gestor";
+      setCargo(c);
+      // quem é da produção começa nas próprias demandas, não no painel de clientes
+      if (m && path === "/" && !navFor(c).includes("/")) { router.replace(homeFor(c)); return; }
       setState(m ? "ok" : "noaccess");
     };
     check();
@@ -50,7 +56,7 @@ export default function Shell({ children }: { children: React.ReactNode }) {
 
   // Avisos em tempo real: cliente abriu o link, aprovou ou pediu ajuste
   useEffect(() => {
-    if (state !== "ok" || live.current) return;
+    if (state !== "ok" || live.current || focusOnMine(cargo)) return;
     live.current = true;
     const ch = supabase.channel("client-events")
       .on("postgres_changes", { event: "INSERT", schema: "public", table: "client_events" }, async (msg) => {
@@ -66,7 +72,7 @@ export default function Shell({ children }: { children: React.ReactNode }) {
       })
       .subscribe();
     return () => { supabase.removeChannel(ch); live.current = false; };
-  }, [state]);
+  }, [state, cargo]);
 
   const out = async () => { await supabase.auth.signOut(); router.replace("/login"); };
 
@@ -85,6 +91,7 @@ export default function Shell({ children }: { children: React.ReactNode }) {
       </div>
     );
 
+  const allowed = navFor(cargo);
   const nav = [
     { href: "/", label: "Painel" },
     { href: "/demandas", label: "Demandas" },
@@ -92,13 +99,13 @@ export default function Shell({ children }: { children: React.ReactNode }) {
     { href: "/gravacoes", label: "Gravações" },
     { href: "/relatorios", label: "Relatórios" },
     { href: "/equipe", label: "Equipe" },
-  ];
+  ].filter((n) => allowed.includes(n.href));
   const askNotify = typeof Notification !== "undefined" && Notification.permission === "default";
   return (
     <div className="app-dark flex flex-col">
       <header className="sticky top-0 z-20 border-b border-line bg-[#0f0d0c]/85 backdrop-blur-md">
         <div className="mx-auto flex h-14 max-w-6xl items-center gap-x-5 px-4 sm:gap-x-8">
-          <Link href="/" aria-label="AprovaPost" className="shrink-0"><span className="sm:hidden"><Mark className="size-7" /></span><span className="hidden sm:inline"><Logo size="size-7" /></span></Link>
+          <Link href={homeFor(cargo)} aria-label="AprovaPost" className="shrink-0"><span className="sm:hidden"><Mark className="size-7" /></span><span className="hidden sm:inline"><Logo size="size-7" /></span></Link>
           <nav className="flex h-full min-w-0 gap-4 overflow-x-auto whitespace-nowrap [scrollbar-width:none] sm:gap-6" aria-label="Seções">
             {nav.map((n) => {
               const on = n.href === "/" ? path === "/" || path.startsWith("/clientes") || path.startsWith("/entregas") : path.startsWith(n.href);

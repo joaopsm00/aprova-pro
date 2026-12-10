@@ -8,6 +8,7 @@ import TaskSettings from "@/components/TaskSettings";
 import TaskCalendar, { type CalPost } from "@/components/TaskCalendar";
 import { supabase } from "@/lib/supabase";
 import { fmtDate, fmtTime } from "@/lib/dates";
+import { focusOnMine } from "@/lib/cargos";
 import { coverOf, thumb } from "@/lib/drive";
 import { useDrag } from "@/lib/useDrag";
 import {
@@ -51,7 +52,7 @@ function Demandas() {
       supabase.from("task_columns").select("id,name,color,position,role,start_kinds").order("position"),
       supabase.from("label_groups").select("id,name,position,exclusive").order("position"),
       supabase.from("labels").select("id,group_id,name,color,position").order("position"),
-      supabase.from("members").select("user_id,email,name").order("created_at"),
+      supabase.from("members").select("*").order("created_at"),
       supabase.from("clients").select("id,name,color,avatar_url").eq("archived", false).order("name"),
       supabase.from("tasks").select(TASK_SELECT).order("position"),
       supabase.from("posts").select("id,client_id,delivery_id,kind,number,title,scheduled_at")
@@ -71,7 +72,9 @@ function Demandas() {
   useEffect(() => {
     if (!b?.me || ready.current) return;
     ready.current = true;
-    setF(loadSaved(`demandas:f:${b.me}`, EMPTY_FILTERS));
+    // designer, editor e filmmaker abrem nas próprias demandas (dá para tirar o filtro)
+    const cargo = (b.members.find((m) => m.user_id === b.me) as { cargo?: string } | undefined)?.cargo;
+    setF(loadSaved(`demandas:f:${b.me}`, focusOnMine(cargo) ? { ...EMPTY_FILTERS, people: [b.me] } : EMPTY_FILTERS));
     setViews(loadSaved<{ v: SavedView[] }>(`demandas:views:${b.me}`, { v: [] }).v);
     const v = loadSaved<{ v: View }>(`demandas:view:${b.me}`, { v: "quadro" }).v;
     setView(v === "calendario" ? "calendario" : "quadro");
