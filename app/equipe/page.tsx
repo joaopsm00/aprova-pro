@@ -28,7 +28,8 @@ function Team() {
   const load = async () => {
     const [a, m, i, u, c] = await Promise.all([
       supabase.from("agency").select("*").single(),
-      supabase.from("members").select("*,cargo:cargos(*)").order("created_at"),
+      supabase.from("members").select("*,cargo:cargos(*)").order("created_at")
+        .then((r) => (r.error ? supabase.from("members").select("*").order("created_at") : r)),
       supabase.from("invites").select("email").order("created_at"),
       supabase.auth.getUser(),
       supabase.from("cargos").select("*").order("position").order("created_at"),
