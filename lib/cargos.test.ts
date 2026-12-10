@@ -1,22 +1,32 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { navFor, homeFor, focusOnMine, cargoLabel } from "./cargos";
+import { accessOf, homeOf, pageOf, type CargoRow } from "./cargos";
 
-test("gestor e cargo desconhecido veem tudo", () => {
-  assert.equal(navFor("gestor").length, 6);
-  assert.deepEqual(navFor(undefined), navFor("gestor"));
-  assert.deepEqual(navFor("xyz"), navFor("gestor"));
+const designer: CargoRow = { id: "1", name: "Designer", scope: "meu", pages: ["/demandas", "/calendario", "/equipe"], manage: false, client_notices: false, position: 2 };
+
+test("dono vê e gerencia tudo, mesmo com cargo", () => {
+  const a = accessOf("owner", designer);
+  assert.equal(a.pages.length, 6); assert.equal(a.scope, "tudo"); assert.ok(a.manage);
 });
 
-test("designer não vê painel de clientes nem relatórios e começa nas demandas", () => {
-  assert.ok(!navFor("designer").includes("/"));
-  assert.ok(!navFor("designer").includes("/relatorios"));
-  assert.equal(homeFor("designer"), "/demandas");
-  assert.ok(navFor("filmmaker").includes("/gravacoes"));
+test("sem cargo vê tudo mas não gerencia", () => {
+  const a = accessOf("member", null);
+  assert.equal(a.pages.length, 6); assert.ok(!a.manage);
 });
 
-test("foco em minhas demandas só para produção", () => {
-  assert.ok(focusOnMine("designer") && focusOnMine("editor") && focusOnMine("filmmaker"));
-  assert.ok(!focusOnMine("gestor") && !focusOnMine("atendimento"));
-  assert.equal(cargoLabel("editor"), "Editor");
+test("designer: só as telas marcadas, na ordem do menu, começando nas demandas", () => {
+  const a = accessOf("member", { ...designer, pages: ["/equipe", "/demandas"] });
+  assert.deepEqual(a.pages, ["/demandas", "/equipe"]);
+  assert.equal(homeOf(a), "/demandas"); assert.equal(a.scope, "meu");
+});
+
+test("cargo sem nenhuma tela ainda abre as demandas", () => {
+  assert.deepEqual(accessOf("member", { ...designer, pages: [] }).pages, ["/demandas"]);
+});
+
+test("rotas internas caem no item certo do menu", () => {
+  assert.equal(pageOf("/entregas/abc"), null);
+  assert.equal(pageOf("/clientes/x"), "/");
+  assert.equal(pageOf("/demandas"), "/demandas");
+  assert.equal(pageOf("/login"), null);
 });

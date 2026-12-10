@@ -7,9 +7,10 @@ import { thumb } from "@/lib/drive";
 import MetaPortfolio from "@/components/MetaPortfolio";
 import AgencyInvites from "@/components/AgencyInvites";
 import NotifyPrefs from "@/components/NotifyPrefs";
-import { CARGOS, cargoLabel } from "@/lib/cargos";
+import { accessOf, type CargoRow } from "@/lib/cargos";
+import CargosEditor from "@/components/CargosEditor";
 
-type Member = { user_id: string; email: string; role: string; name?: string | null; cargo?: string };
+type Member = { user_id: string; email: string; role: string; name?: string | null; cargo_id?: string | null; cargo?: CargoRow | null };
 
 const fileId = (s: string) => /\/d\/([\w-]{10,})/.exec(s)?.[1] || /[?&]id=([\w-]{10,})/.exec(s)?.[1] || null;
 
@@ -21,14 +22,18 @@ function Team() {
   const [me, setMe] = useState("");
   const [saved, setSaved] = useState(false);
   const [waErr, setWaErr] = useState(false);
+  const [cargos, setCargos] = useState<CargoRow[]>([]);
+  const [hasCargos, setHasCargos] = useState(false);
 
   const load = async () => {
-    const [a, m, i, u] = await Promise.all([
+    const [a, m, i, u, c] = await Promise.all([
       supabase.from("agency").select("*").single(),
-      supabase.from("members").select("*").order("created_at"),
+      supabase.from("members").select("*,cargo:cargos(*)").order("created_at"),
       supabase.from("invites").select("email").order("created_at"),
       supabase.auth.getUser(),
+      supabase.from("cargos").select("*").order("position").order("created_at"),
     ]);
+    setCargos((c.data as CargoRow[]) || []); setHasCargos(!c.error);
     setAg(a.data as Agency); setMembers((m.data as Member[]) || []); setInvites(((i.data as { email: string }[]) || []).map((x) => x.email));
     setMe(u.data.user?.id || "");
   };
@@ -64,13 +69,14 @@ function Team() {
   const remove = async (uid: string) => { await supabase.from("members").delete().eq("user_id", uid); load(); };
   const meRow = members.find((m) => m.user_id === me);
   const isOwner = meRow?.role === "owner";
-  const hasCargo = !!meRow && "cargo" in meRow;
-  const isManager = isOwner || !hasCargo || meRow?.cargo === "gestor";
+  const hasCargo = hasCargos;
+  const isManager = hasCargos ? accessOf(meRow?.role, meRow?.cargo).manage : isOwner;
   const [memErr, setMemErr] = useState("");
-  const setProfile = async (uid: string, name: string | null, cargo: string | null) => {
+  const setProfile = async (uid: string, name: string | null, cargo?: string | null) => {
     setMemErr("");
-    setMembers((ms) => ms.map((m) => (m.user_id === uid ? { ...m, ...(name !== null ? { name } : {}), ...(cargo ? { cargo } : {}) } : m)));
-    const { error } = await supabase.rpc("set_member_profile", { p_user: uid, p_name: name, p_cargo: cargo });
+    const setCargo = cargo !== undefined;
+    setMembers((ms) => ms.map((m) => (m.user_id === uid ? { ...m, ...(name !== null ? { name } : {}), ...(setCargo ? { cargo_id: cargo, cargo: cargos.find((c) => c.id === cargo) || null } : {}) } : m)));
+    const { error } = await supabase.rpc("set_member_profile", { p_user: uid, p_name: name, p_cargo: cargo ?? null, p_set_cargo: setCargo });
     if (error) { setMemErr(error.message); load(); }
   };
   const origin = typeof window !== "undefined" ? window.location.origin : "";
@@ -114,15 +120,16 @@ function Team() {
               <div className="min-w-0 flex-1">
                 {hasCargo && (isManager || m.user_id === me) ? (
                   <input className="field h-9 py-1 text-sm" placeholder="Nome" aria-label={`Nome de ${m.email}`} defaultValue={m.name || ""}
-                    onBlur={(e) => { if ((e.target.value.trim() || null) !== (m.name || null)) setProfile(m.user_id, e.target.value, null); }} />
+                    onBlur={(e) => { if ((e.target.value.trim() || null) !== (m.name || null)) setProfile(m.user_id, e.target.value); }} />
                 ) : <span className="block truncate font-semibold">{m.name || m.email.split("@")[0]}</span>}
                 <span className="mt-0.5 block truncate text-xs text-mute">{m.email}</span>
               </div>
-              {hasCargo && (isManager && m.role !== "owner" ? (
-                <select className="field h-9 w-auto py-1 text-sm" aria-label={`Cargo de ${m.email}`} value={m.cargo} onChange={(e) => setProfile(m.user_id, null, e.target.value)}>
-                  {CARGOS.map((c) => <option key={c.key} value={c.key}>{c.label}</option>)}
+              {hasCargo && m.role !== "owner" && (isManager && m.user_id !== me ? (
+                <select className="field h-9 w-auto py-1 text-sm" aria-label={`Cargo de ${m.email}`} value={m.cargo_id || ""} onChange={(e) => setProfile(m.user_id, null, e.target.value || null)}>
+                  <option value="">Sem cargo (vê tudo)</option>
+                  {cargos.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
                 </select>
-              ) : <span className="chip bg-ink/5">{cargoLabel(m.cargo)}</span>)}
+              ) : <span className="chip bg-ink/5">{m.cargo?.name || "Sem cargo"}</span>)}
               {m.role === "owner" && <span className="chip bg-accent/10 text-accent">Dono</span>}
               {isOwner && m.user_id !== me && <button className="text-sm font-semibold text-bad" onClick={() => remove(m.user_id)}>Remover</button>}
             </li>
@@ -136,16 +143,16 @@ function Team() {
           ))}
         </ul>
         {memErr && <p className="mt-2 text-sm text-bad">{memErr}</p>}
-        {hasCargo && <ul className="mt-3 grid gap-0.5 text-xs text-mute">{CARGOS.map((c) => <li key={c.key}><b className="text-ink">{c.label}:</b> {c.hint}</li>)}</ul>}
-        {isOwner ? (
+        {isManager ? (
           <form className="mt-4 flex gap-2" onSubmit={invite}>
             <input className="field" type="email" placeholder="email@da-social-media.com" value={email} onChange={(e) => setEmail(e.target.value)} aria-label="E-mail para convidar" />
             <button className="btn-pri shrink-0">Convidar</button>
           </form>
         ) : (
-          <p className="mt-4 text-sm text-mute">Só o dono da conta convida ou remove pessoas da equipe.</p>
+          <p className="mt-4 text-sm text-mute">Só quem gerencia a agência convida pessoas.</p>
         )}
       </section>
+      {hasCargos && <CargosEditor cargos={cargos} canEdit={isManager} onChange={load} />}
       <NotifyPrefs />
       <MetaPortfolio />
       <AgencyInvites />

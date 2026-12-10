@@ -1,30 +1,39 @@
-/** Cargos da equipe e o que cada um vê primeiro. Gestor vê tudo. */
-export type Cargo = "gestor" | "atendimento" | "designer" | "editor" | "filmmaker";
-
-export const CARGOS: { key: Cargo; label: string; hint: string }[] = [
-  { key: "gestor", label: "Gestor", hint: "Vê tudo e cuida da equipe e da marca" },
-  { key: "atendimento", label: "Atendimento / social media", hint: "Clientes, cronogramas, aprovações e calendário" },
-  { key: "designer", label: "Designer", hint: "Só as demandas de arte dele" },
-  { key: "editor", label: "Editor", hint: "Só as edições dele" },
-  { key: "filmmaker", label: "Filmmaker", hint: "Gravações e as demandas de captação dele" },
-];
-
-export const cargoLabel = (c?: string | null) => CARGOS.find((x) => x.key === c)?.label || "Gestor";
-
-const ALL = ["/", "/demandas", "/calendario", "/gravacoes", "/relatorios", "/equipe"];
-const NAV: Record<Cargo, string[]> = {
-  gestor: ALL,
-  atendimento: ["/", "/demandas", "/calendario", "/gravacoes", "/relatorios", "/equipe"],
-  designer: ["/demandas", "/calendario", "/equipe"],
-  editor: ["/demandas", "/calendario", "/equipe"],
-  filmmaker: ["/demandas", "/calendario", "/gravacoes", "/equipe"],
+/** Cargos criados pela agência: telas, alcance e permissões. */
+export type CargoRow = {
+  id: string; name: string; scope: "tudo" | "meu"; pages: string[];
+  manage: boolean; client_notices: boolean; position: number;
 };
 
-/** Itens do menu para o cargo (desconhecido = gestor). */
-export const navFor = (c?: string | null) => NAV[(c as Cargo) in NAV ? (c as Cargo) : "gestor"];
+export const PAGES: { href: string; label: string }[] = [
+  { href: "/", label: "Painel e clientes" },
+  { href: "/demandas", label: "Demandas" },
+  { href: "/calendario", label: "Calendário" },
+  { href: "/gravacoes", label: "Gravações" },
+  { href: "/relatorios", label: "Relatórios" },
+  { href: "/equipe", label: "Equipe" },
+];
+const ALL = PAGES.map((p) => p.href);
 
-/** Primeira tela do cargo. */
-export const homeFor = (c?: string | null) => navFor(c)[0];
+/** Quem acessa o quê: dono vê tudo; sem cargo vê tudo mas não gerencia. */
+export type Access = { pages: string[]; scope: "tudo" | "meu"; manage: boolean };
+export function accessOf(role: string | null | undefined, cargo: CargoRow | null | undefined): Access {
+  if (role === "owner") return { pages: ALL, scope: "tudo", manage: true };
+  if (!cargo) return { pages: ALL, scope: "tudo", manage: false };
+  const pages = ALL.filter((h) => cargo.pages.includes(h));
+  return { pages: pages.length ? pages : ["/demandas"], scope: cargo.scope, manage: cargo.manage };
+}
 
-/** Cargos que abrem as demandas já filtradas em "minhas". */
-export const focusOnMine = (c?: string | null) => c === "designer" || c === "editor" || c === "filmmaker";
+/** Primeira tela de quem tem esse acesso. */
+export const homeOf = (a: Access) => a.pages[0];
+
+/** A tela (rota) pertence a qual item do menu. Entregas não são barradas: o banco já mostra só o permitido. */
+export function pageOf(path: string): string | null {
+  if (path.startsWith("/entregas")) return null;
+  if (path === "/" || path.startsWith("/clientes")) return "/";
+  return ALL.find((h) => h !== "/" && path.startsWith(h)) || null;
+}
+
+export const SCOPES = [
+  { key: "tudo" as const, label: "Tudo da agência", hint: "Todos os clientes, posts e demandas" },
+  { key: "meu" as const, label: "Só o que é dele", hint: "Só as demandas em que está ou que criou, e os posts e clientes delas" },
+];
