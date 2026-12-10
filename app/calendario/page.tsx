@@ -98,10 +98,10 @@ function Calendar() {
       const c = client(it.p.client_id);
       return (
         <Link href={`/entregas/${it.p.delivery_id}#post-${it.p.id}`} title={`${c?.name} · ${KIND_LABEL[it.p.kind]} ${it.p.number} · ${it.st.label}`}
-          className={`flex items-center gap-1.5 rounded-md bg-paper px-1.5 hover:bg-line ${big ? "py-2 text-sm" : "py-0.5 text-[11px]"}`}>
+          className={`flex min-w-0 items-center gap-1.5 overflow-hidden rounded-md bg-paper px-1.5 hover:bg-line ${big ? "py-2 text-sm" : "py-0.5 text-[11px]"}`}>
           <span className={`size-1.5 shrink-0 rounded-full ${TONE[it.st.tone]}`} />
-          <span className="num shrink-0 text-mute">{fmtTime(it.at)}</span>
-          <span className="truncate"><span style={{ color: c?.color }}>●</span> {big ? `${c?.name} · ` : ""}{KIND_LABEL[it.p.kind]} {it.p.number}{big ? ` · ${it.st.label}` : ""}</span>
+          <span className={`num shrink-0 text-mute ${big ? "" : "hidden xl:inline"}`}>{fmtTime(it.at)}</span>
+          <span className="min-w-0 truncate"><span style={{ color: c?.color }}>●</span> {big ? `${c?.name} · ` : ""}{KIND_LABEL[it.p.kind]} {it.p.number}{big ? ` · ${it.st.label}` : ""}</span>
         </Link>
       );
     }
@@ -109,10 +109,10 @@ function Calendar() {
     const late = !done && (it.t.due_has_time ? it.at < new Date().toISOString() : spDay(it.at) < today);
     return (
       <Link href={`/demandas?d=${it.t.id}`} title={`Prazo: ${it.t.title}`}
-        className={`flex items-center gap-1.5 rounded-md border px-1.5 hover:border-mute ${late ? "border-bad/50 text-bad" : "border-line"} ${done ? "line-through opacity-60" : ""} ${big ? "py-2 text-sm" : "py-0.5 text-[11px]"}`}>
+        className={`flex min-w-0 items-center gap-1.5 overflow-hidden rounded-md border px-1.5 hover:border-mute ${late ? "border-bad/50 text-bad" : "border-line"} ${done ? "line-through opacity-60" : ""} ${big ? "py-2 text-sm" : "py-0.5 text-[11px]"}`}>
         <span className="shrink-0">⏱</span>
         {it.t.due_has_time && <span className="num shrink-0 text-mute">{fmtTime(it.at)}</span>}
-        <span className="truncate">{it.t.title}{big && it.t.task_assignees.length ? ` · ${it.t.task_assignees.map((a) => memberName(members.find((m) => m.user_id === a.user_id))).join(", ")}` : ""}</span>
+        <span className="min-w-0 truncate">{it.t.title}{big && it.t.task_assignees.length ? ` · ${it.t.task_assignees.map((a) => memberName(members.find((m) => m.user_id === a.user_id))).join(", ")}` : ""}</span>
       </Link>
     );
   };
@@ -149,18 +149,18 @@ function Calendar() {
 
       <div className="mt-4 grid gap-6 lg:grid-cols-[minmax(0,1fr)_300px]">
         <div className="card overflow-hidden">
-          <div className="grid grid-cols-7 border-b border-line text-center text-xs font-semibold text-mute">
+          <div className="grid grid-cols-[repeat(7,minmax(0,1fr))] border-b border-line text-center text-xs font-semibold text-mute">
             {[1, 2, 3, 4, 5, 6, 0].map((w) => <span key={w} className="py-2">{WEEKDAYS[w].slice(0, 3)}</span>)}
           </div>
-          <div className="grid grid-cols-7">
+          <div className="grid grid-cols-[repeat(7,minmax(0,1fr))]">
             {days.slice(0, weeks * 7).map((k) => {
               const items = byDay.get(k) || [];
               const out = k.slice(0, 7) !== month;
               return (
                 <div key={k} onClick={() => setSel(k)} role="button" tabIndex={0} onKeyDown={(e) => { if (e.key === "Enter") setSel(k); }}
-                  className={`min-h-28 cursor-pointer border-b border-r border-line p-1.5 text-left ${out ? "opacity-40" : ""} ${sel === k ? "bg-accent/5 ring-1 ring-inset ring-accent/40" : "hover:bg-paper/50"}`}>
+                  className={`min-h-28 min-w-0 overflow-hidden cursor-pointer border-b border-r border-line p-1.5 text-left ${out ? "opacity-40" : ""} ${sel === k ? "bg-accent/5 ring-1 ring-inset ring-accent/40" : "hover:bg-paper/50"}`}>
                   <span className={`num inline-grid size-6 place-items-center rounded-full text-xs font-bold ${k === today ? "bg-accent text-[#1a0d00]" : ""}`}>{Number(k.slice(8))}</span>
-                  <div className="mt-1 hidden gap-0.5 sm:grid">
+                  <div className="mt-1 hidden min-w-0 grid-cols-1 gap-0.5 sm:grid">
                     {items.slice(0, 3).map((it) => <Chip key={it.type + (it.type === "post" ? it.p.id : it.t.id)} it={it} />)}
                     {items.length > 3 && <span className="px-1.5 text-[11px] font-semibold text-mute">+{items.length - 3}</span>}
                   </div>
