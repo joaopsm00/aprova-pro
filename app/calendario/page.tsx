@@ -38,7 +38,19 @@ function Calendar() {
   const [posts, setPosts] = useState<P[]>([]);
   const [tasks, setTasks] = useState<T[]>([]);
   const [fClient, setFClient] = useState("");
-  const [fWho, setFWho] = useState("");
+  const [fWho, setFWhoRaw] = useState("");
+  const [me, setMe] = useState("");
+  // Cada pessoa abre o calendário no próprio filtro; a escolha fica salva neste navegador.
+  const setFWho = (v: string) => { setFWhoRaw(v); try { localStorage.setItem("cal-who", v || "all"); } catch {} };
+  useEffect(() => {
+    supabase.auth.getUser().then(({ data }) => {
+      const id = data.user?.id || "";
+      setMe(id);
+      let saved: string | null = null;
+      try { saved = localStorage.getItem("cal-who"); } catch {}
+      setFWhoRaw(saved === "all" ? "" : saved || id);
+    });
+  }, []);
   const [fStatus, setFStatus] = useState("");
   const [showPosts, setShowPosts] = useState(true);
   const [showTasks, setShowTasks] = useState(true);
@@ -164,7 +176,7 @@ function Calendar() {
           <option value="">Todos os clientes</option>{clients.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
         </select>
         <select aria-label="Responsável" className="field w-auto" value={fWho} onChange={(e) => setFWho(e.target.value)}>
-          <option value="">Qualquer responsável</option>{members.map((m) => <option key={m.user_id} value={m.user_id}>{memberName(m)}</option>)}
+          <option value="">Toda a equipe</option>{[...members].sort((a, b) => (a.user_id === me ? -1 : b.user_id === me ? 1 : 0)).map((m) => <option key={m.user_id} value={m.user_id}>{m.user_id === me ? `Minhas (${memberName(m)})` : memberName(m)}</option>)}
         </select>
         <select aria-label="Situação do post" className="field w-auto" value={fStatus} onChange={(e) => setFStatus(e.target.value)}>
           <option value="">Qualquer situação</option>{STATUS_FILTERS.map((s) => <option key={s.key} value={s.key}>{s.label}</option>)}
