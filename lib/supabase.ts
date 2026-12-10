@@ -16,6 +16,7 @@ export type Client = {
   avatar_url: string | null;
   notes: string | null;
   archived: boolean;
+  profile_sim?: import("./simulador").ProfileSim | null; // Simulador de Perfil (cabeçalho manual + ordem visual)
 };
 
 export type Overview = Client & {
