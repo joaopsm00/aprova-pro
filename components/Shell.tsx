@@ -6,6 +6,7 @@ import { supabase } from "@/lib/supabase";
 import Logo, { Mark } from "@/components/Logo";
 import Responsavel from "@/components/Responsavel";
 import Bell from "@/components/Bell";
+import SearchBox from "@/components/SearchBox";
 
 type State = "loading" | "out" | "noaccess" | "ok";
 type Toast = { id: string; text: string; sub: string; href: string; tone: "view" | "ok" | "adj" };
@@ -109,6 +110,7 @@ export default function Shell({ children }: { children: React.ReactNode }) {
             })}
           </nav>
           <div className="ml-auto flex items-center gap-3 text-sm text-mute sm:gap-4">
+            <SearchBox />
             <Bell userId={uid} />
             {askNotify && <button className="hidden font-semibold text-accent hover:underline sm:inline" onClick={() => Notification.requestPermission()}>Ativar avisos</button>}
             <span className="hidden max-w-48 truncate lg:inline">{email}</span>
