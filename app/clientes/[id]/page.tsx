@@ -381,7 +381,7 @@ function EditClient({ c, onClose, onSaved, onDeleted }: { c: Client; onClose: ()
   const [confirm, setConfirm] = useState(false);
   const save = async (e: React.FormEvent) => {
     e.preventDefault();
-    const { data } = await supabase.from("clients").update({ name: f.name, handle: f.handle?.replace(/^@/, "") || null, color: f.color, archived: f.archived, plan_approval: f.plan_approval !== false }).eq("id", c.id).select("*").single();
+    const { data } = await supabase.from("clients").update({ name: f.name, handle: f.handle?.replace(/^@/, "") || null, color: f.color, archived: f.archived, plan_approval: f.plan_approval !== false, max_rounds: f.max_rounds || null }).eq("id", c.id).select("*").single();
     if (data) onSaved(data as Client);
     onClose();
   };
@@ -398,6 +398,10 @@ function EditClient({ c, onClose, onSaved, onDeleted }: { c: Client; onClose: ()
         </div>
         <label className="mt-4 flex items-start gap-2 text-sm"><input type="checkbox" className="mt-0.5" checked={f.plan_approval !== false} onChange={(e) => setF({ ...f, plan_approval: e.target.checked })} />
           <span>Cliente aprova o cronograma antes da produção<span className="block text-xs text-mute">Vale para as próximas entregas.</span></span></label>
+        <label className="label mt-4" htmlFor="emr">Limite de rodadas de ajuste</label>
+        <input id="emr" type="number" min={1} max={20} inputMode="numeric" className="field w-28" placeholder="Padrão" value={f.max_rounds ?? ""}
+          onChange={(e) => setF({ ...f, max_rounds: e.target.value ? Math.min(20, Math.max(1, Number(e.target.value))) : null })} />
+        <p className="mt-1 text-xs text-mute">Vazio usa o padrão da agência. Passar do limite só avisa, o pedido do cliente continua valendo.</p>
         <label className="mt-3 flex items-center gap-2 text-sm"><input type="checkbox" checked={f.archived} onChange={(e) => setF({ ...f, archived: e.target.checked })} /> Arquivar (some do painel)</label>
         <div className="mt-6 flex flex-wrap items-center justify-end gap-2">
           {!confirm

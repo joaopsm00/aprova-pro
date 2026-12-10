@@ -6,7 +6,8 @@ import Shell, { eventText } from "@/components/Shell";
 import DeleteButton from "@/components/Confirm";
 import ImportCronograma from "@/components/ImportCronograma";
 import PlanBar from "@/components/PlanBar";
-import { supabase, type Client, type Delivery, type Folders, type Kind, type Media, type Post } from "@/lib/supabase";
+import { changedParts, reviewText, roundInfo, roundLimit } from "@/lib/rounds";
+import { supabase, type Client, type Delivery, type Folders, type Kind, type Media, type Post, type Review } from "@/lib/supabase";
 import { KIND_LABEL, GROUP_FIELDS, coverOf, driveLinks, folderId, folderUrl, groupsOf, isImageEntry, keepPins, linkTarget, natural, partLinks, plan, ratioIssue, readSubfolders, thumb, viewUrl, type Entry, type Group } from "@/lib/drive";
 import { WEEKDAYS, weekdayOf, addDays, dayKey, ddmm, fmtDate, localParts, mondayOf, relTime, toIso } from "@/lib/dates";
 
@@ -35,6 +36,7 @@ function Editor() {
   const [copied, setCopied] = useState(false);
   const [adding, setAdding] = useState(false);
   const [agencyRem, setAgencyRem] = useState("");
+  const [agencyRounds, setAgencyRounds] = useState<number | null>(null);
   const [events, setEvents] = useState<{ id: string; kind: string; name: string | null; detail: string | null; created_at: string }[]>([]);
   const pending = useRef<Record<string, Partial<Post>>>({});
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -51,11 +53,12 @@ function Editor() {
       const [cl, ps, ag] = await Promise.all([
         supabase.from("clients").select("*").eq("id", del.client_id).single(),
         supabase.from("posts").select("*").eq("delivery_id", id),
-        supabase.from("agency").select("reminders").single(),
+        supabase.from("agency").select("reminders,max_rounds").single(),
       ]);
       setD(del as Delivery); setFolders((del as Delivery).folders || {});
       setC(cl.data as Client); setPosts(((ps.data as Post[]) || []).sort(sortPosts));
       setAgencyRem(ag.data?.reminders || "");
+      setAgencyRounds(ag.data?.max_rounds ?? null);
     })();
   }, [id]);
 
@@ -81,6 +84,13 @@ function Editor() {
     setDirty(Object.keys(pending.current).length > 0);
     setSaving("saved"); setTimeout(() => setSaving((x) => (x === "saved" ? "" : x)), 2500);
     return true;
+  };
+  // conteúdo mudou depois de aprovado: volta para o cliente aprovar a nova versão
+  const reopen = async (p: Post) => {
+    const { error } = await supabase.from("posts").update({ approval: "pendente", approval_note: null }).eq("id", p.id);
+    if (error) return;
+    setPosts((ps) => ps.map((x) => (x.id === p.id ? { ...x, approval: "pendente", approval_note: null, changed_after_approval: false } : x)));
+    if (d?.status === "aprovado") await saveDelivery({ status: "enviado", approved_at: null });
   };
   const patchPost = (pid: string, patch: Partial<Post>) => {
     const resort = "scheduled_at" in patch;
@@ -391,7 +401,8 @@ function Editor() {
         {posts.length > 0 && <MiniCal posts={posts} />}
         <div className="mt-4 grid gap-3">
           {posts.map((p) => (
-            <PostRow key={p.id} p={p} handle={c.handle} publishing={publishingId === p.id} phase={publishingId === p.id ? publishPhase : null}
+            <PostRow key={p.id} p={p} handle={c.handle} limit={roundLimit(c, { max_rounds: agencyRounds })}
+              onReopen={() => reopen(p)} publishing={publishingId === p.id} phase={publishingId === p.id ? publishPhase : null}
               onPatch={patchPost} onDelete={delPost} onSwap={() => setSwapping(p)} onUnpin={() => unpin(p)} onPublish={() => publishNow(p)} />
           ))}
         </div>
@@ -438,10 +449,12 @@ function useRatioIssues(p: Post) {
   return issues;
 }
 
-function PostRow({ p, handle, publishing, phase, onPatch, onDelete, onSwap, onUnpin, onPublish }: { p: Post; handle: string | null; publishing: boolean; phase: "saving" | "sending" | null; onPatch: (id: string, patch: Partial<Post>) => void; onDelete: (id: string) => void; onSwap: () => void; onUnpin: () => void; onPublish: () => void }) {
+function PostRow({ p, handle, limit, publishing, phase, onPatch, onDelete, onSwap, onUnpin, onPublish, onReopen }: { p: Post; handle: string | null; limit: number | null; onReopen: () => void; publishing: boolean; phase: "saving" | "sending" | null; onPatch: (id: string, patch: Partial<Post>) => void; onDelete: (id: string) => void; onSwap: () => void; onUnpin: () => void; onPublish: () => void }) {
   const { date, time } = localParts(p.scheduled_at);
   const [open, setOpen] = useState(false);
   const [openScript, setOpenScript] = useState(false);
+  const [history, setHistory] = useState(false);
+  const rounds = roundInfo(p.adjust_count, limit);
   const [confirmPub, setConfirmPub] = useState(false);
   const cv = coverOf(p);
   const ratio = useRatioIssues(p);
@@ -468,6 +481,10 @@ function PostRow({ p, handle, publishing, phase, onPatch, onDelete, onSwap, onUn
           {!!ratio.length && <span className="chip bg-bad/10 text-bad">proporção fora do padrão do IG</span>}
           {p.approval === "aprovado" && <span className="chip bg-ok/10 text-ok">✓ Aprovado pelo cliente</span>}
           {p.approval === "ajuste" && <span className="chip bg-bad/10 text-bad">Ajuste pedido</span>}
+          {rounds.used > 0 && <span className={`chip ${rounds.over ? "bg-bad/10 text-bad" : rounds.last ? "bg-warn/10 text-warn" : "bg-ink/5 text-mute"}`}
+            title={rounds.over ? "Passou do limite de rodadas combinado. O pedido continua registrado." : undefined}>
+            Rodada {rounds.round}{limit != null ? ` · ${rounds.used} de ${limit} ajustes` : ""}{rounds.over ? " · acima do limite" : ""}</span>}
+          {p.changed_after_approval && <span className="chip bg-warn/10 text-warn" title="A aprovação do cliente foi de uma versão anterior">Mudou depois de aprovado</span>}
           {p.ig_media_id && <span className="chip bg-ok/10 text-ok">Publicado no IG ✓</span>}
           {!p.ig_media_id && !p.posted && !p.ig_publish_state && p.auto_publish && p.scheduled_at && <span className="chip bg-accent/15 text-accent">Agendado no IG</span>}
           {date && <span className="text-xs text-mute">{WEEKDAYS[weekdayOf(date)]}</span>}
@@ -496,6 +513,7 @@ function PostRow({ p, handle, publishing, phase, onPatch, onDelete, onSwap, onUn
         <div className="mt-2 flex flex-wrap items-center gap-4 text-xs font-semibold">
           <button className={p.caption?.trim() || open ? "text-mute hover:text-ink" : "text-accent hover:underline"} onClick={() => setOpen(!open)}>{open ? "Fechar legenda" : p.caption?.trim() ? "Legenda do Instagram ✓" : "+ Legenda do Instagram"}</button>
           <button className={p.script?.trim() || openScript ? "text-mute hover:text-ink" : "text-accent hover:underline"} onClick={() => setOpenScript(!openScript)}>{openScript ? "Fechar roteiro" : p.script?.trim() ? "Roteiro ✓" : "+ Roteiro"}</button>
+          <button className="text-mute hover:text-ink" onClick={() => setHistory(!history)}>{history ? "Fechar histórico" : "Histórico"}</button>
           <button className="text-mute hover:text-ink" onClick={onSwap}>{p.kind === "reels" ? "Trocar vídeo ou capa" : p.kind === "carrossel" ? "Lâminas" : "Trocar arte"} · colar link</button>
           {!!p.pins?.length && <button className="text-accent hover:underline" onClick={onUnpin} title="Na próxima leitura do Drive, volta a seguir o número do arquivo">Trocado à mão · desfazer</button>}
           {!p.posted && canPublish && igHandle && (
@@ -532,6 +550,13 @@ function PostRow({ p, handle, publishing, phase, onPatch, onDelete, onSwap, onUn
           </div>
         )}
         {open && <textarea aria-label="Legenda do Instagram" placeholder="Legenda que vai no post do Instagram" className="field mt-2 min-h-24" value={p.caption || ""} onChange={(e) => onPatch(p.id, { caption: e.target.value })} />}
+        {p.changed_after_approval && p.approval === "aprovado" && (
+          <div className="mt-2 rounded-lg bg-warn/5 p-2 text-sm">
+            O cliente aprovou uma versão anterior deste post. Reenvie para ele aprovar a nova.
+            <button className="ml-2 text-xs font-semibold underline" onClick={onReopen}>Reenviar ao cliente</button>
+          </div>
+        )}
+        {history && <PostHistory postId={p.id} />}
         {openScript && <textarea aria-label="Roteiro" placeholder="Roteiro ou briefing: cenas, texto falado, referências. O cliente vê na aprovação do cronograma." className="field mt-2 min-h-24" value={p.script || ""} onChange={(e) => onPatch(p.id, { script: e.target.value })} />}
         {!open && p.caption?.trim() && <p className="mt-1 line-clamp-1 text-xs text-mute" title={p.caption}>Legenda: {p.caption}</p>}
       </div>
@@ -760,5 +785,31 @@ function PublishProgress({ p, phase }: { p: Post; phase: "saving" | "sending" | 
         <div className={`h-full rounded-full transition-[width] duration-500 ${done ? "bg-ok" : "bg-accent"}`} style={{ width: `${pct}%` }} />
       </div>
     </div>
+  );
+}
+
+/** Histórico de decisões do post: quem, quando, rodada, comentário e o que mudou de uma versão para outra. */
+function PostHistory({ postId }: { postId: string }) {
+  const [rows, setRows] = useState<Review[] | null>(null);
+  useEffect(() => {
+    supabase.from("post_reviews").select("*").eq("post_id", postId).order("created_at").then(({ data }) => setRows((data as Review[]) || []));
+  }, [postId]);
+  if (!rows) return <p className="mt-2 text-xs text-mute">Carregando histórico…</p>;
+  if (!rows.length) return <p className="mt-2 text-xs text-mute">Nenhuma decisão registrada ainda.</p>;
+  return (
+    <ol className="mt-2 grid gap-1.5 border-l border-line pl-3 text-xs">
+      {rows.map((r, i) => {
+        const diff = i > 0 ? changedParts(rows[i - 1].snapshot, r.snapshot) : [];
+        const tone = r.decision === "aprovado" ? "text-ok" : r.decision === "ajuste" ? "text-bad" : "text-ink";
+        return (
+          <li key={r.id}>
+            <span className={`font-semibold ${tone}`}>{reviewText(r)}</span>
+            <span className="text-mute"> · {fmtDate(r.created_at, true)}</span>
+            {r.note && <span className="block text-ink/90">“{r.note}”</span>}
+            {!!diff.length && <span className="block text-mute">Mudou desde a anterior: {diff.join(", ")}</span>}
+          </li>
+        );
+      })}
+    </ol>
   );
 }

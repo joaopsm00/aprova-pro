@@ -18,6 +18,7 @@ export type Client = {
   archived: boolean;
   profile_sim?: import("./simulador").ProfileSim | null; // Simulador de Perfil (cabeçalho manual + ordem visual)
   plan_approval?: boolean;
+  max_rounds?: number | null; // limite de rodadas de ajuste (vazio = padrão da agência)
 };
 
 export type Overview = Client & {
@@ -47,6 +48,8 @@ export type Post = {
   approval_note: string | null;
   plan_approval?: "pendente" | "aprovado" | "ajuste";
   plan_note?: string | null;
+  changed_after_approval?: boolean; // conteúdo mudou depois que o cliente aprovou
+  adjust_count?: number;
   script?: string | null; // roteiro (cenas, texto falado, referências), aprovado no cronograma
   pins?: string[];
   auto_publish?: boolean;
@@ -77,4 +80,11 @@ export type Delivery = {
   plan_approved_by?: string | null;
 };
 
-export type Agency = { id: number; name: string; logo_url: string | null; accent: string; reminders: string };
+export type Agency = { id: number; name: string; logo_url: string | null; accent: string; reminders: string; max_rounds?: number | null };
+
+/** Uma decisão no histórico do post (cronograma ou aprovação final), com a versão analisada. */
+export type Review = {
+  id: string; post_id: string; stage: "plano" | "final"; decision: "aprovado" | "ajuste" | "pendente" | "reenviado";
+  note: string | null; round: number; who: string | null; by_team: boolean; created_at: string;
+  snapshot: { title?: string | null; caption?: string | null; script?: string | null; scheduled_at?: string | null; cover_id?: string | null; video_id?: string | null; media?: { id: string }[] };
+};

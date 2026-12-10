@@ -36,7 +36,7 @@ function Team() {
     const raw = ag.logo_url?.trim() || "";
     const id = fileId(raw);
     const logo = id ? thumb(id, 1000) : raw || null;
-    await supabase.from("agency").update({ name: ag.name, reminders: ag.reminders, logo_url: logo }).eq("id", ag.id);
+    await supabase.from("agency").update({ name: ag.name, reminders: ag.reminders, logo_url: logo, max_rounds: ag.max_rounds || null }).eq("id", ag.id);
     setAg({ ...ag, logo_url: logo });
     setSaved(true); setTimeout(() => setSaved(false), 2000);
   };
@@ -65,6 +65,10 @@ function Team() {
         {ag.logo_url && <div className="mt-3 inline-block rounded-lg bg-black p-4"><img src={ag.logo_url} alt="Logo" className="h-12 w-auto" referrerPolicy="no-referrer" /></div>}
         <label className="label mt-4" htmlFor="ar">Lembretes padrão</label>
         <textarea id="ar" className="field min-h-32" value={ag.reminders} onChange={(e) => setAg({ ...ag, reminders: e.target.value })} />
+        <label className="label mt-4" htmlFor="amr">Limite padrão de rodadas de ajuste por post</label>
+        <input id="amr" type="number" min={1} max={20} inputMode="numeric" className="field w-28" placeholder="Sem limite" value={ag.max_rounds ?? ""}
+          onChange={(e) => setAg({ ...ag, max_rounds: e.target.value ? Math.min(20, Math.max(1, Number(e.target.value))) : null })} />
+        <p className="mt-1 text-xs text-mute">Cada cliente pode ter o seu. Passar do limite só avisa no post.</p>
         <button className="btn-pri mt-5">{saved ? "Salvo ✓" : "Salvar"}</button>
       </form>
 
