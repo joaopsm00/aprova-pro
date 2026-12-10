@@ -89,6 +89,7 @@ export default function Shell({ children }: { children: React.ReactNode }) {
     { href: "/", label: "Painel" },
     { href: "/demandas", label: "Demandas" },
     { href: "/calendario", label: "Calendário" },
+    { href: "/gravacoes", label: "Gravações" },
     { href: "/relatorios", label: "Relatórios" },
     { href: "/equipe", label: "Equipe" },
   ];

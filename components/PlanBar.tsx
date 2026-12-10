@@ -2,7 +2,9 @@
 import { useEffect, useState } from "react";
 import { supabase, type Delivery, type Post } from "@/lib/supabase";
 import { KIND_LABEL } from "@/lib/drive";
-import { fmtDate, localParts, toIso } from "@/lib/dates";
+import { WEEKDAYS, ddmm, dayKey, fmtDate, localParts, toIso, weekdayOf } from "@/lib/dates";
+import { rangeLabel, type TeamSlot } from "@/lib/gravacao";
+import Link from "next/link";
 
 /** Etapa do cronograma dentro da entrega: enviar para o cliente aprovar antes de produzir. */
 type PlanEvent = { id: string; kind: string; name: string | null; detail: string | null; created_at: string };
@@ -22,6 +24,14 @@ export default function PlanBar({ d, posts, link, onDelivery, onPosts, events = 
     window.addEventListener("plan-fix", on);
     return () => window.removeEventListener("plan-fix", on);
   }, []);
+  // horário de gravação que o cliente reservou (agenda única)
+  const [rec, setRec] = useState<TeamSlot | null | undefined>(undefined);
+  const loadRec = async () => {
+    const { data, error } = await supabase.from("recording_slots").select("*").eq("delivery_id", d.id).order("starts_at").limit(1);
+    setRec(error ? undefined : ((data?.[0] as TeamSlot) ?? null));
+  };
+  useEffect(() => { if (d.plan_status === "aprovado") loadRec(); }, [d.id, d.plan_status]); // eslint-disable-line react-hooks/exhaustive-deps
+  const confirmRec = async () => { if (!rec) return; await supabase.from("recording_slots").update({ status: "confirmado" }).eq("id", rec.id); loadRec(); };
   const fixPost = posts.find((p) => p.id === fixing && p.plan_approval === "ajuste");
   const [showAsks, setShowAsks] = useState(false);
   const st = d.plan_status || "dispensado";
@@ -72,6 +82,19 @@ export default function PlanBar({ d, posts, link, onDelivery, onPosts, events = 
           </div>
           <p className="num mt-2 text-sm"><b className="text-ok">{ok} aprovados</b> · <b className={adj.length ? "text-warn" : "text-mute"}>{adj.length} com ajuste</b> · <span className="text-mute">{pend} pendentes</span></p>
         </>
+      )}
+
+      {st === "aprovado" && rec !== undefined && posts.some((p) => p.kind === "reels") && (
+        <div className="mt-4 flex flex-wrap items-center gap-3 rounded-xl border border-line p-3 text-sm">
+          {rec ? (
+            <p className="min-w-0 flex-1">
+              <b>Gravação:</b> {WEEKDAYS[weekdayOf(dayKey(rec.starts_at))]} {ddmm(dayKey(rec.starts_at))}, {rangeLabel(rec)}{rec.place ? ` · ${rec.place}` : ""}
+              <span className={`chip ml-2 ${rec.status === "confirmado" ? "bg-ok/10 text-ok" : "bg-warn/10 text-warn"}`}>{rec.status === "confirmado" ? "Confirmada" : "Reservada pelo cliente"}</span>
+            </p>
+          ) : <p className="min-w-0 flex-1 text-mute">O cliente ainda não escolheu o horário da gravação.</p>}
+          {rec?.status === "reservado" && <button className="btn-pri" onClick={confirmRec}>Confirmar</button>}
+          <Link className="btn" href="/gravacoes">Agenda de gravação</Link>
+        </div>
       )}
 
       {adj.length > 0 && (

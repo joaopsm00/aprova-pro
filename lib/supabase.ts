@@ -81,7 +81,7 @@ export type Delivery = {
   plan_approved_by?: string | null;
 };
 
-export type Agency = { id: number; name: string; logo_url: string | null; accent: string; reminders: string; max_rounds?: number | null };
+export type Agency = { id: number; name: string; logo_url: string | null; accent: string; reminders: string; max_rounds?: number | null; whatsapp?: string | null };
 
 /** Uma decisão no histórico do post (cronograma ou aprovação final), com a versão analisada. */
 export type Review = {
