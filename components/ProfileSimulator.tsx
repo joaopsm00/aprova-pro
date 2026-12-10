@@ -242,8 +242,9 @@ function Viewer({ item, color, position, onClose, prev, next }: {
   const { p, s, delivery } = item;
   const ref = useRef<HTMLDivElement>(null);
   const [i, setI] = useState(0);
+  const [ratio, setRatio] = useState(4 / 5); // proporção real da 1ª lâmina: a caixa fica do tamanho do post
   useEffect(() => {
-    setI(0); ref.current?.scrollTo({ left: 0 });
+    setI(0); setRatio(4 / 5); ref.current?.scrollTo({ left: 0 });
     const k = (e: KeyboardEvent) => {
       if (e.key === "Escape") onClose();
       if (e.key === "ArrowLeft" && prev) prev();
@@ -260,14 +261,15 @@ function Viewer({ item, color, position, onClose, prev, next }: {
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/85 p-3 backdrop-blur-sm" onClick={onClose} role="dialog" aria-modal="true" aria-label="Post do simulador">
-      <div className="card grid max-h-full w-full max-w-4xl overflow-y-auto md:grid-cols-[minmax(0,1fr)_340px] md:overflow-hidden" onClick={(e) => e.stopPropagation()}>
-        <div className="relative grid place-items-center bg-black">
+      <div className="card grid max-h-full w-full max-w-lg overflow-y-auto md:w-auto md:max-w-[calc(100vw-1.5rem)] md:grid-cols-[auto_340px] md:overflow-hidden" onClick={(e) => e.stopPropagation()}>
+        <div className="relative grid place-items-center overflow-hidden">
           {p.kind === "reels" && p.video_id ? (
-            <ReelPlayer key={p.video_id} id={p.video_id} title={p.title || "Reels"} mobile={false} className="aspect-[9/16] h-[min(70vh,680px)] max-w-full" />
+            <ReelPlayer key={p.video_id} id={p.video_id} title={p.title || "Reels"} mobile={false} className="aspect-[9/16] w-full bg-black md:h-[min(78vh,720px)] md:w-auto" />
           ) : slides.length ? (
             <>
-              <div ref={ref} className="flex aspect-[4/5] w-full snap-x snap-mandatory overflow-x-auto [scrollbar-width:none]" onScroll={(e) => setI(Math.round(e.currentTarget.scrollLeft / e.currentTarget.clientWidth))}>
-                {slides.map((m) => <img key={m.id} src={thumb(m.id, 1400)} alt={m.name} className="size-full shrink-0 snap-center object-contain" referrerPolicy="no-referrer" />)}
+              <div ref={ref} style={{ aspectRatio: ratio }} className="flex w-full max-h-[78vh] snap-x md:h-[min(78vh,720px)] md:w-auto snap-mandatory overflow-x-auto [scrollbar-width:none]" onScroll={(e) => setI(Math.round(e.currentTarget.scrollLeft / e.currentTarget.clientWidth))}>
+                {slides.map((m, j) => <img key={m.id} src={thumb(m.id, 1400)} alt={m.name} className="size-full shrink-0 snap-center object-cover" referrerPolicy="no-referrer"
+                  onLoad={j === 0 ? (e) => { const t = e.currentTarget; if (t.naturalWidth && t.naturalHeight) setRatio(t.naturalWidth / t.naturalHeight); } : undefined} />)}
               </div>
               {slides.length > 1 && (
                 <>
@@ -278,9 +280,9 @@ function Viewer({ item, color, position, onClose, prev, next }: {
               )}
             </>
           ) : coverOf(p) ? (
-            <img src={thumb(coverOf(p)!, 1400)} alt="" className="max-h-[60dvh] w-full object-contain md:max-h-[78vh]" referrerPolicy="no-referrer" />
+            <img src={thumb(coverOf(p)!, 1400)} alt="" className="block h-auto max-h-[70dvh] w-full object-contain md:max-h-[min(78vh,720px)] md:w-auto md:max-w-[min(60vw,720px)]" referrerPolicy="no-referrer" />
           ) : (
-            <div className="grid aspect-[4/5] w-full place-items-center p-10 text-center text-sm font-semibold text-white" style={{ background: color }}>
+            <div className="grid aspect-[4/5] w-full place-items-center p-10 md:h-[min(78vh,720px)] md:w-auto text-center text-sm font-semibold text-white" style={{ background: color }}>
               {p.kind === "reels" ? "Vídeo ainda em produção." : "Arte ainda em produção."}
             </div>
           )}
