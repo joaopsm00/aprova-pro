@@ -40,7 +40,6 @@ export default function PlanBar({ d, posts, link, onDelivery, onPosts, events = 
   };
   const skip = async () => { setBusy(true); await onDelivery({ plan_status: "dispensado" }); await onPosts(); setBusy(false); };
   const asks = events.filter((e) => e.kind === "plan_adjust");
-  const go = (pid: string) => document.getElementById(`post-${pid}`)?.scrollIntoView({ behavior: "smooth", block: "center" });
 
   return (
     <section className={`card mt-6 p-5 ${st === "aprovado" ? "" : "border-accent/40"}`} aria-label="Cronograma">
@@ -84,7 +83,6 @@ export default function PlanBar({ d, posts, link, onDelivery, onPosts, events = 
                 <p className="mt-0.5 whitespace-pre-wrap break-words text-sm">“{p.plan_note}”</p>
               </div>
               <div className="flex shrink-0 flex-wrap gap-2">
-                <button className="btn" onClick={() => go(p.id)}>Ver na lista</button>
                 <button className="btn-pri" onClick={() => setFixing(p.id)}>Corrigir</button>
               </div>
             </li>
