@@ -108,13 +108,18 @@ export default function PlanBar({ d, posts, link, onDelivery, onPosts, events = 
         </div>
       )}
       {err && <p className="mt-2 text-sm text-bad" role="alert">{err}</p>}
-      {fixPost && <PlanFix p={fixPost} onClose={() => setFixing(null)} onSaved={async () => { setFixing(null); await onPosts(); }} />}
+      {fixPost && (() => {
+        const i = adj.findIndex((x) => x.id === fixPost.id);
+        const next = adj[i + 1] || (i > 0 ? adj[0] : undefined);
+        return <PlanFix key={fixPost.id} p={fixPost} pos={i + 1} total={adj.length} hasNext={!!next} onClose={() => setFixing(null)}
+          onSaved={async (resent) => { setFixing(resent && next ? next.id : null); await onPosts(); }} />;
+      })()}
     </section>
   );
 }
 
 /** Janela de correção: o pedido do cliente em cima e os campos do post para alterar e reenviar. */
-function PlanFix({ p, onClose, onSaved }: { p: Post; onClose: () => void; onSaved: () => Promise<void> }) {
+function PlanFix({ p, pos, total, hasNext, onClose, onSaved }: { p: Post; pos: number; total: number; hasNext: boolean; onClose: () => void; onSaved: (resent: boolean) => Promise<void> }) {
   const start = localParts(p.scheduled_at);
   const [title, setTitle] = useState(p.title || "");
   const [date, setDate] = useState(start.date);
@@ -135,13 +140,16 @@ function PlanFix({ p, onClose, onSaved }: { p: Post; onClose: () => void; onSave
     const { error } = await supabase.from("posts").update(patch).eq("id", p.id);
     setBusy(false);
     if (error) { setErr("Não deu para salvar. Tente de novo."); return; }
-    await onSaved();
+    await onSaved(resend);
   };
   return (
     <div className="fixed inset-0 z-50 grid place-items-center bg-black/60 p-4" onClick={onClose} role="dialog" aria-modal="true" aria-label="Corrigir post do cronograma">
       <div className="card max-h-[90vh] w-full max-w-2xl overflow-y-auto p-5 sm:p-6" onClick={(e) => e.stopPropagation()}>
         <div className="flex items-start justify-between gap-3">
-          <h2 className="text-lg font-bold">Corrigir {KIND_LABEL[p.kind]} {p.number}</h2>
+          <div>
+            {total > 1 && <p className="text-xs font-semibold text-mute">Correção {pos} de {total}</p>}
+            <h2 className="text-lg font-bold">Corrigir {KIND_LABEL[p.kind]} {p.number}</h2>
+          </div>
           <button className="text-sm font-semibold text-mute hover:text-ink" onClick={onClose} aria-label="Fechar">✕</button>
         </div>
         <div className="mt-3 rounded-xl border border-warn/40 bg-warn/10 p-4">
@@ -171,7 +179,7 @@ function PlanFix({ p, onClose, onSaved }: { p: Post; onClose: () => void; onSave
         {err && <p className="mt-3 text-sm text-bad" role="alert">{err}</p>}
         <div className="mt-5 flex flex-wrap justify-end gap-2">
           <button className="btn" onClick={() => save(false)} disabled={busy}>Só salvar</button>
-          <button className="btn-pri" onClick={() => save(true)} disabled={busy}>{busy ? "Salvando…" : "Salvar e reenviar ao cliente"}</button>
+          <button className="btn-pri" onClick={() => save(true)} disabled={busy}>{busy ? "Salvando…" : hasNext ? "Salvar, reenviar e ir para a próxima" : "Salvar e reenviar ao cliente"}</button>
         </div>
         <p className="mt-2 text-right text-xs text-mute">Ao reenviar, o item volta para o cliente aprovar. O pedido fica guardado no histórico.</p>
       </div>
