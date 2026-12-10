@@ -393,7 +393,7 @@ function Editor() {
 
       {/* Etapa 1: cronograma (texto dos posts) */}
       <div id="etapa-cronograma" className="scroll-mt-20">
-        <PlanBar d={d} posts={posts} link={link} onDelivery={saveDelivery} onPosts={reloadPosts} />
+        <PlanBar d={d} posts={posts} link={link} onDelivery={saveDelivery} onPosts={reloadPosts} events={events} />
         <p className="mt-2 text-sm text-mute">
           {planCard && <>Em Demandas: <Link className="font-semibold text-ink underline" href={`/demandas?d=${planCard.id}`}>card da entrega</Link>, com as tarefas de cada post dentro. </>}
           {postCards.length > 0
@@ -571,6 +571,12 @@ function PostRow({ p, handle, limit, publishing, phase, onPatch, onDelete, onSwa
             onPatch(p.id, { posted: false, ...(p.ig_media_id ? { ig_media_id: null, published_at: null, publish_error: null } : {}) });
           }} /> Postado</label>
         </div>
+        {p.plan_approval === "ajuste" && (
+          <p className="mt-2 rounded-lg border border-warn/30 bg-warn/5 px-3 py-2 text-sm">
+            <b className="text-warn">Ajuste pedido no cronograma:</b> <span className="whitespace-pre-wrap break-words">“{p.plan_note}”</span>
+            <span className="mt-0.5 block text-xs text-mute">Corrija aqui e toque em “Corrigi · reenviar” na caixa do cronograma, no topo.</span>
+          </p>
+        )}
         {!!ratio.length && (
           <p className="mt-1 text-xs text-bad">{ratio.join(" · ")}. O Instagram recusa essa arte na publicação: peça ao designer em 4:5 (1080×1350) ou 1:1.</p>
         )}
