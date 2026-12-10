@@ -91,12 +91,19 @@ function UserMenu({ email, name, cargo, askNotify, canTeam, onOut }: { email: st
   );
 }
 
+/** Quem está logado, guardado entre telas: troca de tela abre na hora, sem esperar o banco de novo. */
+type Who = { email: string; uid: string; access: Access; me: { name: string; cargo: string } };
+let who: Who | null = null; // só em memória: na primeira carga servidor e navegador começam iguais
+const readWho = () => who;
+const saveWho = (w: Who | null) => { who = w; };
+
 export default function Shell({ children }: { children: React.ReactNode }) {
-  const [state, setState] = useState<State>("loading");
-  const [email, setEmail] = useState("");
-  const [uid, setUid] = useState("");
-  const [access, setAccess] = useState<Access>(accessOf("member", null));
-  const [me, setMe] = useState({ name: "", cargo: "" });
+  const [cached] = useState(readWho);
+  const [state, setState] = useState<State>(cached ? "ok" : "loading");
+  const [email, setEmail] = useState(cached?.email || "");
+  const [uid, setUid] = useState(cached?.uid || "");
+  const [access, setAccess] = useState<Access>(cached?.access || accessOf("member", null));
+  const [me, setMe] = useState(cached?.me || { name: "", cargo: "" });
   const [toasts, setToasts] = useState<Toast[]>([]);
   const router = useRouter();
   const path = usePathname();
@@ -106,22 +113,24 @@ export default function Shell({ children }: { children: React.ReactNode }) {
     const check = async () => {
       const { data } = await supabase.auth.getSession();
       const s = data.session;
-      if (!s) { setState("out"); router.replace(`/login?next=${encodeURIComponent(path)}`); return; }
+      if (!s) { saveWho(null); setState("out"); router.replace(`/login?next=${encodeURIComponent(path)}`); return; }
       setEmail(s.user.email || "");
       setUid(s.user.id);
       let { data: m, error: e1 } = await supabase.from("members").select("role,name,cargo:cargos(*)").eq("user_id", s.user.id).maybeSingle();
       if (e1) ({ data: m } = await supabase.from("members").select("role").eq("user_id", s.user.id).maybeSingle()); // banco sem cargos ainda
       const row = m as { role: string; name?: string | null; cargo?: CargoRow | null } | null;
-      setMe({ name: row?.name || "", cargo: row?.role === "owner" ? "Dono" : row?.cargo?.name || "" });
+      const meNow = { name: row?.name || "", cargo: row?.role === "owner" ? "Dono" : row?.cargo?.name || "" };
+      setMe(meNow);
       const a = accessOf(row?.role, row?.cargo);
       setAccess(a);
+      saveWho(row ? { email: s.user.email || "", uid: s.user.id, access: a, me: meNow } : null);
       // tela fora do cargo: volta para a primeira tela permitida
       const pg = pageOf(path);
       if (row && pg && !a.pages.includes(pg)) { router.replace(homeOf(a)); return; }
       setState(m ? "ok" : "noaccess");
     };
     check();
-    const { data: sub } = supabase.auth.onAuthStateChange((ev) => { if (ev === "SIGNED_OUT") router.replace("/login"); });
+    const { data: sub } = supabase.auth.onAuthStateChange((ev) => { if (ev === "SIGNED_OUT") { saveWho(null); router.replace("/login"); } });
     return () => sub.subscription.unsubscribe();
   }, [router, path]);
 
@@ -145,7 +154,7 @@ export default function Shell({ children }: { children: React.ReactNode }) {
     return () => { supabase.removeChannel(ch); live.current = false; };
   }, [state, access.scope]);
 
-  const out = async () => { await supabase.auth.signOut(); router.replace("/login"); };
+  const out = async () => { saveWho(null); await supabase.auth.signOut(); router.replace("/login"); };
 
   if (state === "loading" || state === "out")
     return <div className="app-dark grid min-h-screen place-items-center" aria-busy="true"><span className="sr-only">Carregando…</span><span className="animate-pulse motion-reduce:animate-none"><Mark className="size-12" /></span></div>;
