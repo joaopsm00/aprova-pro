@@ -126,8 +126,8 @@ returns jsonb language sql stable security definer set search_path = public as $
   where d.public_token = token;
 $$;
 
-revoke all on function public.recording_slots_guard() from public;
-revoke all on function public.recording_notify(public.recording_slots, public.deliveries, text) from public;
+revoke all on function public.recording_slots_guard() from public, anon, authenticated;
+revoke all on function public.recording_notify(public.recording_slots, public.deliveries, text) from public, anon, authenticated;
 revoke all on function public.book_recording(text, uuid, text, text) from public;
 revoke all on function public.cancel_recording(text, text) from public;
 revoke all on function public.get_public_recording(text) from public;
