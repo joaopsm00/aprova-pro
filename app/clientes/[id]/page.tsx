@@ -8,6 +8,7 @@ import InstagramCard from "@/components/InstagramCard";
 import InstagramEngagement from "@/components/InstagramEngagement";
 import ConnectInstagram, { checkConnection } from "@/components/ConnectInstagram";
 import Avatar from "@/components/Avatar";
+import TaskCenter from "@/components/Tasks";
 import { supabase, type Client, type Delivery, type Post } from "@/lib/supabase";
 import { MONTHS, addDays, dayKey, fmtDate, fmtTime, mondayOf, nextMonthTitle, relDays } from "@/lib/dates";
 import { KIND_LABEL, coverOf, thumb } from "@/lib/drive";
@@ -36,7 +37,7 @@ function ClientPage() {
   const [notesSaved, setNotesSaved] = useState(true);
   const [month, setMonth] = useState(() => { const d = new Date(); return { y: d.getFullYear(), m: d.getMonth() }; });
   const [copied, setCopied] = useState("");
-  const [tab, setTab] = useState<"geral" | "engajamento">("geral");
+  const [tab, setTab] = useState<"geral" | "tarefas" | "engajamento">("geral");
 
   const refreshConnection = async () => {
     const r = await checkConnection(id);
@@ -151,7 +152,7 @@ function ClientPage() {
 
       {/* Abas */}
       <div className="mt-6 flex h-11 gap-6 border-b border-line">
-        {([["geral", "Visão geral"], ["engajamento", "Engajamento"]] as const).map(([k, l]) => (
+        {([["geral", "Visão geral"], ["tarefas", "Tarefas"], ["engajamento", "Engajamento"]] as const).map(([k, l]) => (
           <button key={k} onClick={() => setTab(k)} aria-current={tab === k ? "page" : undefined}
             className={`relative flex h-full items-center text-sm font-semibold transition-colors ${tab === k ? "text-ink" : "text-mute hover:text-ink"}`}>
             {l}
@@ -162,6 +163,8 @@ function ClientPage() {
 
       {tab === "engajamento" ? (
         <InstagramEngagement clientId={c.id} clientName={c.name} />
+      ) : tab === "tarefas" ? (
+        <div className="mt-6"><TaskCenter clientId={c.id} title={false} /></div>
       ) : (
         <>
           {/* Números */}
