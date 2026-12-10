@@ -8,6 +8,8 @@ import InstagramCard from "@/components/InstagramCard";
 import InstagramEngagement from "@/components/InstagramEngagement";
 import ConnectInstagram, { checkConnection } from "@/components/ConnectInstagram";
 import Avatar from "@/components/Avatar";
+import ProfileSimulator from "@/components/ProfileSimulator";
+import type { ProfileSim } from "@/lib/simulador";
 import { supabase, type Client, type Delivery, type Post } from "@/lib/supabase";
 import { MONTHS, addDays, dayKey, fmtDate, fmtTime, mondayOf, nextMonthTitle, relDays } from "@/lib/dates";
 import { KIND_LABEL, coverOf, thumb } from "@/lib/drive";
@@ -36,7 +38,7 @@ function ClientPage() {
   const [notesSaved, setNotesSaved] = useState(true);
   const [month, setMonth] = useState(() => { const d = new Date(); return { y: d.getFullYear(), m: d.getMonth() }; });
   const [copied, setCopied] = useState("");
-  const [tab, setTab] = useState<"geral" | "engajamento">("geral");
+  const [tab, setTab] = useState<"geral" | "simulador" | "engajamento">("geral");
 
   const refreshConnection = async () => {
     const r = await checkConnection(id);
@@ -69,6 +71,13 @@ function ClientPage() {
   const saveNotes = async () => {
     await supabase.from("clients").update({ notes: notes || null }).eq("id", id);
     setNotesSaved(true);
+  };
+  // Simulador de Perfil: cabeçalho e ordem visual ficam no cliente; nunca mexe em datas dos posts.
+  const saveSim = async (sim: ProfileSim) => {
+    const { data, error } = await supabase.from("clients").update({ profile_sim: sim }).eq("id", id).select("*").single();
+    if (error) return /profile_sim/.test(error.message) ? "Falta aplicar a atualização do banco do Simulador de Perfil." : "Não deu para salvar. Tente de novo.";
+    setC(data as Client);
+    return null;
   };
   const markPosted = async (pid: string, v: boolean) => {
     setPosts((ps) => ps.map((p) => (p.id === pid ? { ...p, posted: v } : p)));
@@ -150,8 +159,8 @@ function ClientPage() {
       </div>
 
       {/* Abas */}
-      <div className="mt-6 flex h-11 gap-6 border-b border-line">
-        {([["geral", "Visão geral"], ["engajamento", "Engajamento"]] as const).map(([k, l]) => (
+      <div className="mt-6 flex h-11 gap-6 overflow-x-auto whitespace-nowrap border-b border-line [scrollbar-width:none]">
+        {([["geral", "Visão geral"], ["simulador", "Simulador de Perfil"], ["engajamento", "Engajamento"]] as const).map(([k, l]) => (
           <button key={k} onClick={() => setTab(k)} aria-current={tab === k ? "page" : undefined}
             className={`relative flex h-full items-center text-sm font-semibold transition-colors ${tab === k ? "text-ink" : "text-mute hover:text-ink"}`}>
             {l}
@@ -162,6 +171,8 @@ function ClientPage() {
 
       {tab === "engajamento" ? (
         <InstagramEngagement clientId={c.id} clientName={c.name} />
+      ) : tab === "simulador" ? (
+        <ProfileSimulator client={c} posts={posts} deliveries={dels} onSave={saveSim} />
       ) : (
         <>
           {/* Números */}
