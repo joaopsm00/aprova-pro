@@ -2,7 +2,7 @@
 // Dados fictícios: não colocar texto de cliente aqui (o repositório é público).
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { keepPins, linkTarget, numOf, plan, ratioIssue, readSubfolders, type Entry } from "./drive";
+import { driveLinks, keepPins, linkTarget, looseSlide, numOf, partLinks, plan, ratioIssue, readSubfolders, type Entry } from "./drive";
 import { numberRows, parseCronograma, type ImportRow } from "./cronograma";
 
 let seq = 0;
@@ -182,4 +182,40 @@ test("proporção: 4:5, 1:1 e 1,91:1 passam; 3:4 e 9:16 não", () => {
   assert.match(ratioIssue(1080, 1440)!, /3:4 é alta demais/);
   assert.match(ratioIssue(1080, 1920)!, /9:16 é alta demais/);
   assert.match(ratioIssue(2000, 1000)!, /2:1 é larga demais/);
+});
+
+/* ---------- Lâminas soltas e links por parte ---------- */
+
+test("lâminas soltas na raiz ('Carrossel 1 - 2.png') viram um carrossel, não estáticos", () => {
+  const r = plan([], [], [img("Carrossel 1 - 2.png"), img("Carrossel 1 - 1.png"), img("carrossel 1 - 10.png"), img("Carrosel 2_1.png"), img("1.png")], {});
+  assert.deepEqual(summary(r.posts), ["carrossel 1:3", "carrossel 2:1", "estatico 1:1"]);
+  const c1 = r.posts.find((p) => p.kind === "carrossel" && p.number === 1)!;
+  assert.deepEqual(c1.media.map((m) => m.name), ["Carrossel 1 - 1.png", "Carrossel 1 - 2.png", "carrossel 1 - 10.png"]);
+  assert.equal(c1.cover_id, c1.media[0].id);
+});
+
+test("lâminas soltas e pasta com o mesmo número: a pasta vai para o próximo livre e avisa", () => {
+  const c = dir("CARROSSEL 1");
+  const r = plan([], [], [img("Carrossel 1 - 1.png"), c], { [c.id]: slides(2) });
+  assert.deepEqual(summary(r.posts), ["carrossel 1:1", "carrossel 2:2"]);
+  assert.ok(r.notes.some((n) => /número 1/.test(n)));
+});
+
+test("looseSlide não pega nomes comuns", () => {
+  assert.deepEqual(looseSlide("CARROSSEL 2 lâmina 4.png"), { carousel: 2, slide: 4 });
+  assert.equal(looseSlide("Carrossel 12.png"), null);
+  assert.equal(looseSlide("carrossel natal.png"), null);
+  assert.equal(looseSlide("Estático 1 - 2.png"), null);
+});
+
+test("vários links colados: um por linha, na ordem, e avisa o que não é link", () => {
+  const r = driveLinks("https://drive.google.com/file/d/AAAAAAAAAAAA1/view?usp=sharing\nhttps://drive.google.com/file/d/AAAAAAAAAAAA2/view, oi\n https://drive.google.com/drive/folders/FFFFFFFFFFFF3 ");
+  assert.deepEqual(r.targets, [{ type: "file", id: "AAAAAAAAAAAA1" }, { type: "file", id: "AAAAAAAAAAAA2" }, { type: "folder", id: "FFFFFFFFFFFF3" }]);
+  assert.deepEqual(r.bad, ["oi"]);
+});
+
+test("links por parte: reels (vídeo e capa) e carrossel (uma por lâmina)", () => {
+  assert.deepEqual(partLinks({ kind: "reels", video_id: "v1", cover_id: "c1", media: [], folder_id: null }).map((l) => l.label), ["Vídeo", "Capa"]);
+  const c = partLinks({ kind: "carrossel", video_id: null, cover_id: "a", media: [{ id: "a", name: "1" }, { id: "b", name: "2" }], folder_id: "F" });
+  assert.deepEqual(c.map((l) => `${l.label} ${l.url}`), ["Lâmina 1 https://drive.google.com/file/d/a/view", "Lâmina 2 https://drive.google.com/file/d/b/view"]);
 });
