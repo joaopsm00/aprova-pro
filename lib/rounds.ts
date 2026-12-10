@@ -18,7 +18,8 @@ const DECISION: Record<Review["decision"], string> = {
 
 /** Frase curta para o histórico: "Maria pediu ajuste no cronograma · rodada 1". */
 export function reviewText(r: Pick<Review, "decision" | "stage" | "who" | "by_team" | "round">) {
-  const who = r.who || (r.by_team ? "A equipe" : "O cliente");
+  // equipe vem gravada pelo e-mail: mostra só o nome antes do @
+  const who = (r.who && (r.by_team ? r.who.split("@")[0] : r.who)) || (r.by_team ? "A equipe" : "O cliente");
   const where = r.stage === "plano" ? "no cronograma" : "na aprovação final";
   return `${who} ${DECISION[r.decision]} ${where} · rodada ${r.round}`;
 }

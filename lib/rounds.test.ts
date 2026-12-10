@@ -18,6 +18,7 @@ test("rodada atual e aviso de limite", () => {
 test("frase do histórico", () => {
   assert.equal(reviewText({ decision: "ajuste", stage: "plano", who: "Maria", by_team: false, round: 1 }), "Maria pediu ajuste no cronograma · rodada 1");
   assert.equal(reviewText({ decision: "reenviado", stage: "final", who: null, by_team: true, round: 2 }), "A equipe corrigiu e reenviou na aprovação final · rodada 2");
+  assert.equal(reviewText({ decision: "reenviado", stage: "plano", who: "ana@exemplo.com", by_team: true, round: 2 }), "ana corrigiu e reenviou no cronograma · rodada 2");
 });
 
 test("o que mudou entre versões", () => {

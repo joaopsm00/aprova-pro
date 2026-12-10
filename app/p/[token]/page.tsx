@@ -605,7 +605,7 @@ function PlanReview({ data, token, who, readOnly, onDone }: { data: Data; token:
                 <button className="btn-pri" onClick={all} disabled={busy}>{busy ? "Enviando…" : `Aprovar ${pend}`}</button>
               </>
             ) : (
-              <button className="btn-pri" onClick={() => setConfirm(true)}>Aprovar os {pend} que faltam</button>
+              <button className="btn-pri" onClick={() => setConfirm(true)}>{pend === 1 ? "Aprovar o que falta" : `Aprovar os ${pend} que faltam`}</button>
             )}
           </div>
           {confirm && <p className="mx-auto mt-2 max-w-3xl text-xs text-mute">Você vai aprovar {pend} conteúdo{pend > 1 ? "s" : ""} do jeito que estão.{adj ? ` Os ${adj} com ajuste continuam com a equipe.` : ""}</p>}
