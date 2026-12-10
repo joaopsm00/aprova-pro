@@ -47,7 +47,15 @@ function Agenda() {
     setClients((c.data as Cli[]) || []);
     setLoading(false);
   };
-  useEffect(() => { load(); }, []);
+  useEffect(() => {
+    load();
+    // reservas e cancelamentos dos clientes aparecem na hora
+    let t: ReturnType<typeof setTimeout> | undefined;
+    const ch = supabase.channel("recording-agenda")
+      .on("postgres_changes", { event: "*", schema: "public", table: "recording_slots" }, () => { clearTimeout(t); t = setTimeout(load, 300); })
+      .subscribe();
+    return () => { clearTimeout(t); supabase.removeChannel(ch); };
+  }, []);
   useEffect(() => { if (!who && members[0]) setWho(members[0].user_id); }, [members, who]);
 
   const add = async (e: React.FormEvent) => {

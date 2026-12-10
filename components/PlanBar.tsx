@@ -30,7 +30,14 @@ export default function PlanBar({ d, posts, link, onDelivery, onPosts, events = 
     const { data, error } = await supabase.from("recording_slots").select("*").eq("delivery_id", d.id).order("starts_at").limit(1);
     setRec(error ? undefined : ((data?.[0] as TeamSlot) ?? null));
   };
-  useEffect(() => { if (d.plan_status === "aprovado") loadRec(); }, [d.id, d.plan_status]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    if (d.plan_status !== "aprovado") return;
+    loadRec();
+    const ch = supabase.channel(`rec-${d.id}`)
+      .on("postgres_changes", { event: "*", schema: "public", table: "recording_slots" }, () => loadRec())
+      .subscribe();
+    return () => { supabase.removeChannel(ch); };
+  }, [d.id, d.plan_status]); // eslint-disable-line react-hooks/exhaustive-deps
   const confirmRec = async () => { if (!rec) return; await supabase.from("recording_slots").update({ status: "confirmado" }).eq("id", rec.id); loadRec(); };
   const fixPost = posts.find((p) => p.id === fixing && p.plan_approval === "ajuste");
   const [showAsks, setShowAsks] = useState(false);

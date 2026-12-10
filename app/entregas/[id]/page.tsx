@@ -138,7 +138,13 @@ function Editor() {
   // Publicação no Instagram ao vivo: quando o agendador ou o botão mudam o post no banco,
   // atualiza só os campos de publicação (não mexe no que está sendo editado).
   useEffect(() => {
-    const LIVE = ["posted", "ig_media_id", "published_at", "publish_error", "ig_publish_state", "auto_publish", "publishing_at"] as const;
+    // campos que mudam fora desta tela: publicação, decisões do cliente (cronograma e aprovação final)
+    const LIVE = ["posted", "ig_media_id", "published_at", "publish_error", "ig_publish_state", "auto_publish", "publishing_at",
+      "plan_approval", "plan_note", "plan_at", "approval", "approval_note", "adjust_count", "changed_after_approval"] as const;
+    const refreshDelivery = async () => {
+      const { data } = await supabase.from("deliveries").select("status,approved_at,approved_by,plan_status,plan_sent_at,plan_approved_at,plan_approved_by").eq("id", id).single();
+      if (data) setD((x) => (x ? { ...x, ...(data as Partial<Delivery>) } : x));
+    };
     const ch = supabase.channel(`posts-${id}`)
       .on("postgres_changes", { event: "UPDATE", schema: "public", table: "posts", filter: `delivery_id=eq.${id}` }, (msg) => {
         const n = msg.new as Partial<Post> & { id: string };
@@ -148,6 +154,12 @@ function Editor() {
           for (const k of LIVE) if (k in n) (patch as Record<string, unknown>)[k] = (n as Record<string, unknown>)[k];
           return { ...x, ...patch };
         }));
+      })
+      // cada ação do cliente gera um evento: atualiza a atividade, o status da entrega e os cards
+      .on("postgres_changes", { event: "INSERT", schema: "public", table: "client_events", filter: `delivery_id=eq.${id}` }, (msg) => {
+        const e = msg.new as { id: string; kind: string; name: string | null; detail: string | null; created_at: string };
+        setEvents((x) => (x.some((y) => y.id === e.id) ? x : [e, ...x].slice(0, 20)));
+        if (e.kind !== "view") { refreshDelivery(); loadCards(); }
       })
       .subscribe();
     return () => { supabase.removeChannel(ch); };
