@@ -45,7 +45,7 @@ body { font-family: var(--font-sans); -webkit-font-smoothing: antialiased; font-
 }
 
 @layer components {
-  .field { @apply w-full rounded-lg border border-line bg-raised px-3 py-2.5 text-[15px] text-ink outline-none transition-colors placeholder:text-mute/70 hover:border-mute/50 focus:border-accent focus:ring-2 focus:ring-accent/20; }
+  .field { @apply w-full rounded-lg border border-line bg-raised px-3 py-2.5 text-base sm:text-[15px] text-ink outline-none transition-colors placeholder:text-mute/70 hover:border-mute/50 focus:border-accent focus:ring-2 focus:ring-accent/20; }
   .label { @apply mb-1.5 block text-[13px] font-semibold text-mute; }
   .btn { @apply inline-flex min-h-10 items-center justify-center gap-2 rounded-lg border border-line bg-raised px-4 text-sm font-semibold text-ink transition hover:border-mute/60 active:translate-y-px disabled:opacity-50; }
   .btn-pri { @apply inline-flex min-h-10 items-center justify-center gap-2 rounded-lg bg-pri px-4 text-sm font-bold text-pri-fg transition hover:brightness-110 active:translate-y-px disabled:opacity-50; }
