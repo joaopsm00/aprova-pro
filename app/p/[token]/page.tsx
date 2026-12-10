@@ -3,6 +3,7 @@ import { useParams } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Mark } from "@/components/Logo";
 import ReelPlayer from "@/components/ReelPlayer";
+import CloseButton from "@/components/CloseButton";
 import ProfileSimulator from "@/components/ProfileSimulator";
 import { supabase, type Client, type Delivery, type Kind, type Media, type Post } from "@/lib/supabase";
 import type { ProfileSim } from "@/lib/simulador";
@@ -336,6 +337,7 @@ function Viewer({ p, posts, onClose, onGo, canReview, onReview }: { p: P; posts:
 
   return (
     <div className={`fixed inset-0 z-50 flex items-center justify-center bg-black/85 backdrop-blur-sm ${full ? "p-0" : "p-3"}`} onClick={onClose} role="dialog" aria-modal="true">
+      <CloseButton onClose={onClose} />
       <div ref={scroller} onScroll={(e) => setHint(e.currentTarget.scrollTop < 40)} className={full ? "h-dvh w-full overflow-y-auto bg-black" : "card grid max-h-full w-full max-w-lg overflow-y-auto md:w-auto md:max-w-[calc(100vw-1.5rem)] md:overflow-hidden md:grid-cols-[auto_340px]"} onClick={(e) => e.stopPropagation()}>
         <div className={full ? "relative h-[calc(100dvh-3.5rem)]" : "relative grid place-items-center overflow-hidden"}>
           {p.kind === "reels" && p.video_id ? (
@@ -376,7 +378,6 @@ function Viewer({ p, posts, onClose, onGo, canReview, onReview }: { p: P; posts:
               <p className="num text-xs font-bold text-accent">{KIND_LABEL[p.kind]}{p.scheduled_at ? ` · ${WEEKDAYS[weekdayOf(dayKey(p.scheduled_at))]} ${ddmm(dayKey(p.scheduled_at))} às ${fmtTime(p.scheduled_at)}` : ""}</p>
               {p.title && <h3 className="mt-1 text-lg font-bold leading-snug">{p.title}</h3>}
             </div>
-            <button onClick={onClose} aria-label="Fechar" className="-mr-1 grid size-9 shrink-0 place-items-center rounded-full text-2xl text-mute hover:bg-paper hover:text-ink">×</button>
           </div>
           {p.caption && (full && !capOpen ? (
             <button className="mt-2 text-left text-sm leading-relaxed text-ink/90" onClick={() => setCapOpen(true)}>

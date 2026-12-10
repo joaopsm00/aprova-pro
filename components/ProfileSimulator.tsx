@@ -2,6 +2,7 @@
 import Link from "next/link";
 import { useEffect, useMemo, useRef, useState } from "react";
 import ReelPlayer from "@/components/ReelPlayer";
+import CloseButton from "@/components/CloseButton";
 import type { Client, Delivery, Post } from "@/lib/supabase";
 import { KIND_LABEL, coverOf, folderUrl, thumb, viewUrl } from "@/lib/drive";
 import { WEEKDAYS, ddmm, dayKey, fmtDate, fmtTime, weekdayOf } from "@/lib/dates";
@@ -269,6 +270,7 @@ function Viewer({ item, color, position, readOnly, onClose, prev, next }: {
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/85 p-3 backdrop-blur-sm" onClick={onClose} role="dialog" aria-modal="true" aria-label="Post do simulador">
+      <CloseButton onClose={onClose} />
       <div className="card grid max-h-full w-full max-w-lg overflow-y-auto md:w-auto md:max-w-[calc(100vw-1.5rem)] md:grid-cols-[auto_340px] md:overflow-hidden" onClick={(e) => e.stopPropagation()}>
         <div className="relative grid place-items-center overflow-hidden">
           {p.kind === "reels" && p.video_id ? (
@@ -302,7 +304,6 @@ function Viewer({ item, color, position, readOnly, onClose, prev, next }: {
               <p className="num text-xs font-bold text-accent">{KIND_LABEL[p.kind]} {p.number} · posição {position} na grade</p>
               {p.title && <h3 className="mt-1 text-lg font-bold leading-snug">{p.title}</h3>}
             </div>
-            <button onClick={onClose} aria-label="Fechar" className="-mr-1 grid size-9 shrink-0 place-items-center rounded-full text-2xl text-mute hover:bg-paper hover:text-ink">×</button>
           </div>
 
           <dl className="mt-4 grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-2 text-sm">
