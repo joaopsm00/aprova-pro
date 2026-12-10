@@ -17,12 +17,13 @@ const PAGE = 60;
  * Simulador de Perfil: prévia visual do Instagram do cliente com os posts do AprovaPro.
  * Não fala com a Meta e não muda datas: a ordem arrastada aqui é só visual.
  */
-export default function ProfileSimulator({ client, posts, deliveries, onSave, readOnly = false }: {
+export default function ProfileSimulator({ client, posts, deliveries, onSave, readOnly = false, onOpenPost }: {
   client: Client;
   posts: Post[];
   deliveries: Delivery[];
   onSave?: (sim: ProfileSim) => Promise<string | null>; // devolve a mensagem de erro, se houver
   readOnly?: boolean; // link do cliente: só visualiza, sem editar cabeçalho nem reorganizar
+  onOpenPost?: (id: string) => boolean; // devolve true se quem usa abriu o post (ex.: janela de aprovação do link)
 }) {
   const sim: ProfileSim = client.profile_sim || {};
   const byId = useMemo(() => Object.fromEntries(deliveries.map((d) => [d.id, d])), [deliveries]);
@@ -127,7 +128,7 @@ export default function ProfileSimulator({ client, posts, deliveries, onSave, re
           {posts.length === 0 ? (
             <p className="border-t border-line p-8 text-center text-sm text-mute">Nenhum post ainda. Os posts das entregas deste cliente aparecem aqui.</p>
           ) : (
-            <Grid items={visible} color={client.color} organizing={organizing} setOrganizing={setOrganizing} onOpen={(id) => setOpen(id)} />
+            <Grid items={visible} color={client.color} organizing={organizing} setOrganizing={setOrganizing} onOpen={(id) => { if (!onOpenPost?.(id)) setOpen(id); }} />
           )}
           {!organizing && items.length > visible.length && (
             <button className="w-full border-t border-line py-3 text-sm font-semibold hover:bg-paper" onClick={() => setLimit(limit + PAGE)}>

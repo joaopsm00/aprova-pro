@@ -28,7 +28,7 @@ const label = (p: P) => (p.kind === "reels" ? "Assista" : "Veja");
 export default function Presentation() {
   const { token } = useParams<{ token: string }>();
   const [data, setData] = useState<Data | null | undefined>(undefined);
-  const [tab, setTab] = useState<"cronograma" | "feed" | "perfil">("cronograma");
+  const [tab, setTab] = useState<"cronograma" | "perfil">("cronograma");
   const [sim, setSim] = useState<SimData | null | undefined>(undefined);
   const [open, setOpen] = useState<P | null>(null);
   const [name, setName] = useState<string | null>(null);
@@ -59,7 +59,11 @@ export default function Presentation() {
   const canReview = data?.delivery.status !== "rascunho";
   const review = async (p: P, decision: "aprovado" | "ajuste" | "pendente", note?: string) => {
     const { error } = await supabase.rpc("review_post", { token, post: p.id, decision, note: note || null, who: name || null });
-    if (!error) await load();
+    if (!error) {
+      await load();
+      // o simulador mostra o status novo sem recarregar a página
+      if (sim) supabase.rpc("get_public_profile_sim", { token }).then(({ data }) => { if (data) setSim(data as SimData); });
+    }
     return !error;
   };
 
@@ -121,10 +125,10 @@ export default function Presentation() {
       {/* Abas */}
       <nav className="sticky top-0 z-30 border-b border-line bg-[#0f0d0c]/85 backdrop-blur-md">
         <div className="mx-auto flex h-13 max-w-6xl items-center gap-6 overflow-x-auto px-5 [scrollbar-width:none] sm:px-8">
-          {(["cronograma", "feed", "perfil"] as const).map((t) => (
+          {(["cronograma", "perfil"] as const).map((t) => (
             <button key={t} onClick={() => setTab(t)} aria-current={tab === t ? "page" : undefined}
               className={`relative flex h-full shrink-0 items-center whitespace-nowrap text-sm font-semibold transition-colors ${tab === t ? "text-ink" : "text-mute hover:text-ink"}`}>
-              {t === "cronograma" ? "Cronograma" : t === "feed" ? "Prévia do feed" : "Simulador de Perfil"}
+              {t === "cronograma" ? "Cronograma" : "Simulador de Perfil"}
               {tab === t && <span className="absolute inset-x-0 -bottom-px h-0.5 rounded-full bg-accent" />}
             </button>
           ))}
@@ -134,10 +138,10 @@ export default function Presentation() {
 
       <main className="mx-auto max-w-6xl px-4 py-8 sm:px-8 sm:py-12">
         {tab === "cronograma" ? <Schedule posts={data.posts} onOpen={setOpen} />
-          : tab === "feed" ? <Feed data={data} onOpen={setOpen} />
           : sim === undefined ? <p className="text-mute" aria-busy="true">Carregando o simulador…</p>
-          : sim === null ? <p className="text-mute">O simulador fica disponível quando a entrega for enviada.</p>
+          : sim === null || !sim.posts.length ? <Feed data={data} onOpen={setOpen} />
           : <ProfileSimulator readOnly
+              onOpenPost={(id) => { const x = data.posts.find((q) => q.id === id); if (x) setOpen(x); return !!x; }}
               client={{ id: "", name: sim.client.name, handle: sim.client.handle, color: sim.client.color, avatar_url: sim.client.avatar_url, notes: null, archived: false, profile_sim: sim.client.profile_sim } as Client}
               posts={sim.posts.map((p) => ({ ...p, client_id: "" }) as Post)}
               deliveries={sim.deliveries.map((d) => ({ ...d, client_id: "" }) as Delivery)} />}
