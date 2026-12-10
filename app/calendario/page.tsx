@@ -100,7 +100,7 @@ function Calendar() {
         <Link href={`/entregas/${it.p.delivery_id}#post-${it.p.id}`} title={`${c?.name} · ${KIND_LABEL[it.p.kind]} ${it.p.number} · ${it.st.label}`}
           className={`flex min-w-0 items-center gap-1.5 overflow-hidden rounded-md bg-paper px-1.5 hover:bg-line ${big ? "py-2 text-sm" : "py-0.5 text-[11px]"}`}>
           <span className={`size-1.5 shrink-0 rounded-full ${TONE[it.st.tone]}`} />
-          <span className={`num shrink-0 text-mute ${big ? "" : "hidden xl:inline"}`}>{fmtTime(it.at)}</span>
+          <span className={`num shrink-0 text-mute ${big ? "" : "hidden"}`}>{fmtTime(it.at)}</span>
           <span className="min-w-0 truncate"><span style={{ color: c?.color }}>●</span> {big ? `${c?.name} · ` : ""}{KIND_LABEL[it.p.kind]} {it.p.number}{big ? ` · ${it.st.label}` : ""}</span>
         </Link>
       );
