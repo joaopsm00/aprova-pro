@@ -24,13 +24,15 @@ export type TaskData = {
   types: TaskType[];
   deps: Dep[];
   reload: () => Promise<void>;
+  /** muda a lista na hora (antes da resposta do banco) */
+  mutate: (fn: (ts: Task[]) => Task[]) => void;
 };
 
 const SELECT = "*, task_members(task_id,user_id,role)";
 
 /** Carrega tudo que a central precisa (a agência é garantida pelo RLS). */
 export function useTaskData(clientId?: string): TaskData | null {
-  const [d, setD] = useState<Omit<TaskData, "reload"> | null>(null);
+  const [d, setD] = useState<Omit<TaskData, "reload" | "mutate"> | null>(null);
   const reload = useCallback(async () => {
     let tq = supabase.from("tasks").select(SELECT).order("created_at", { ascending: false }).limit(2000);
     if (clientId) tq = tq.eq("client_id", clientId);
@@ -54,7 +56,8 @@ export function useTaskData(clientId?: string): TaskData | null {
     });
   }, [clientId]);
   useEffect(() => { reload(); }, [reload]);
-  return d ? { ...d, reload } : null;
+  const mutate = useCallback((fn: (ts: Task[]) => Task[]) => setD((x) => (x ? { ...x, tasks: fn(x.tasks) } : x)), []);
+  return d ? { ...d, reload, mutate } : null;
 }
 
 const errText = (e: { message?: string } | null) => {
@@ -75,6 +78,9 @@ export default function TaskCenter({ clientId, title = true }: { clientId?: stri
   const [sort, setSort] = useState<Sort>("prazo");
   const [open, setOpen] = useState<string | "new" | null>(null);
   const [err, setErr] = useState("");
+  const [mode, setMode] = useState<"lista" | "quadro">("lista");
+  useEffect(() => { const m = localStorage.getItem("tarefas-modo"); if (m === "quadro") setMode("quadro"); }, []);
+  const pickMode = (m: "lista" | "quadro") => { setMode(m); try { localStorage.setItem("tarefas-modo", m); } catch {} };
 
   // /tarefas?t=<id> abre a tarefa direto (para links e avisos)
   useEffect(() => {
@@ -85,6 +91,14 @@ export default function TaskCenter({ clientId, title = true }: { clientId?: stri
   const list = useMemo(() => {
     if (!data) return [];
     return sortTasks(filterTasks(data.tasks, view, data.me, clientId ? { ...f, client: clientId } : f), sort);
+  }, [data, view, f, sort, clientId]);
+
+  // quadro: todas as etapas (menos canceladas); concluídas só das últimas 2 semanas
+  const board = useMemo(() => {
+    if (!data) return [];
+    const two = Date.now() - 14 * 86400000;
+    return sortTasks(filterTasks(data.tasks, view, data.me, { ...(clientId ? { ...f, client: clientId } : f), status: "todas" }), sort)
+      .filter((t) => t.status !== "cancelada" && (t.status !== "concluida" || new Date(t.completed_at || t.updated_at).getTime() > two));
   }, [data, view, f, sort, clientId]);
 
   const counts = useMemo(() => {
@@ -102,12 +116,32 @@ export default function TaskCenter({ clientId, title = true }: { clientId?: stri
   const typeById = Object.fromEntries(data.types.map((c) => [c.id, c]));
   const subsOf = (id: string) => data.tasks.filter((t) => t.parent_id === id);
 
-  const toggleDone = async (t: Task) => {
+  // edição direto na lista: muda na tela na hora e desfaz se o banco recusar
+  const patch = async (t: Task, p: Partial<Task>) => {
     setErr("");
-    const next: TaskStatus = t.status === "concluida" ? "a_fazer" : "concluida";
-    const { error } = await supabase.from("tasks").update({ status: next }).eq("id", t.id);
-    if (error) setErr(errText(error)); else data.reload();
+    data.mutate((ts) => ts.map((x) => (x.id === t.id ? { ...x, ...p } : x)));
+    const { error } = await supabase.from("tasks").update(p).eq("id", t.id);
+    if (error) { setErr(errText(error)); data.mutate((ts) => ts.map((x) => (x.id === t.id ? t : x))); }
+    else data.reload();
   };
+  const toggleDone = (t: Task) => patch(t, { status: t.status === "concluida" ? "a_fazer" : "concluida" });
+  // passar a tarefa: o novo responsável substitui o anterior
+  const setOwner = async (t: Task, uid: string) => {
+    setErr("");
+    const cur = ownerOf(t);
+    if (cur === uid) return;
+    const rest = (t.task_members || []).filter((m) => m.role !== "responsavel" && m.user_id !== uid);
+    data.mutate((ts) => ts.map((x) => (x.id === t.id ? { ...x, task_members: uid ? [...rest, { task_id: t.id, user_id: uid, role: "responsavel" }] : rest } : x)));
+    if (cur) await supabase.from("task_members").delete().eq("task_id", t.id).eq("user_id", cur);
+    const { error } = uid ? await supabase.from("task_members").upsert({ task_id: t.id, user_id: uid, role: "responsavel" }, { onConflict: "task_id,user_id" }) : { error: null };
+    if (error) setErr(errText(error));
+    data.reload();
+  };
+  const setDue = (t: Task, date: string) => {
+    const time = t.due_at ? localParts(t.due_at).time : "18:00";
+    patch(t, { due_at: toIso(date, time) });
+  };
+  const rowProps = { people: data.people, me: data.me, peopleById, clientById, catById, typeById, subsOf, deps: data.deps, all: data.tasks, onOpen: setOpen, onDone: toggleDone, onPatch: patch, onOwner: setOwner, onDue: setDue };
 
   return (
     <>
@@ -185,53 +219,197 @@ export default function TaskCenter({ clientId, title = true }: { clientId?: stri
 
       {err && <p className="mt-3 text-sm font-semibold text-bad" role="alert">{err}</p>}
 
-      {/* Lista */}
-      <div className="card mt-4 divide-y divide-line">
-        {list.length === 0 ? (
-          <p className="p-6 text-center text-mute">
-            {data.tasks.length === 0 ? "Nenhuma tarefa ainda. Crie a primeira em “+ Nova tarefa”." : "Nada por aqui com esses filtros."}
-          </p>
-        ) : list.map((t) => {
-          const owner = peopleById[ownerOf(t) || ""];
-          const cl = t.client_id ? clientById[t.client_id] : null;
-          const cat = t.category_id ? catById[t.category_id] : null;
-          const typ = t.type_id ? typeById[t.type_id] : null;
-          const subs = subsOf(t.id);
-          const blocked = blockers(t.id, data.deps, data.tasks).length > 0;
-          const late = isLate(t);
-          return (
-            <div key={t.id} className="flex items-start gap-3 p-3 hover:bg-paper">
-              <button aria-label={t.status === "concluida" ? "Reabrir tarefa" : "Concluir tarefa"} onClick={() => toggleDone(t)}
-                className={`mt-0.5 grid size-5 shrink-0 place-items-center rounded-full border-2 ${t.status === "concluida" ? "border-ok bg-ok text-white" : "border-line hover:border-ok"}`}>
-                {t.status === "concluida" && <svg viewBox="0 0 24 24" className="size-3" fill="none" stroke="currentColor" strokeWidth="3"><path d="M5 12l5 5 9-10" /></svg>}
-              </button>
-              <button className="min-w-0 flex-1 text-left" onClick={() => setOpen(t.id)}>
-                <span className={`block font-semibold leading-snug ${t.status === "concluida" ? "text-mute line-through" : ""}`}>{t.title}</span>
-                <span className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-mute">
-                  {cl && <span className="flex items-center gap-1"><span className="size-2 rounded-full" style={{ background: cl.color }} />{cl.name}</span>}
-                  {cat && <span className="flex items-center gap-1"><span className="size-2 rounded-sm" style={{ background: cat.color }} />{cat.name}{typ ? ` · ${typ.name}` : ""}</span>}
-                  {subs.length > 0 && <span>{subs.filter((s) => s.status === "concluida").length}/{subs.length} subtarefas</span>}
-                  {blocked && <span className="font-semibold text-warn">Bloqueada</span>}
-                  {(t.priority === "alta" || t.priority === "urgente") && <span className={`font-semibold ${t.priority === "urgente" ? "text-bad" : "text-warn"}`}>{PRIORITY_LABEL[t.priority]}</span>}
-                </span>
-              </button>
-              <span className="hidden shrink-0 sm:block"><span className={`chip ${STATUS_TONE[t.status]}`}>{STATUS_LABEL[t.status]}</span></span>
-              <span className="w-24 shrink-0 text-right text-xs">
-                {t.due_at ? <><span className={`block font-semibold ${late ? "text-bad" : ""}`}>{fmtDate(t.due_at)}</span><span className={late ? "text-bad" : "text-mute"}>{dueLabel(t)}</span></> : <span className="text-mute">sem prazo</span>}
-              </span>
-              <span className="w-28 shrink-0 truncate text-right text-xs text-mute" title={owner ? personName(owner) : "Sem responsável"}>
-                {owner ? personName(owner) : <span className="font-semibold text-warn">sem responsável</span>}
-              </span>
-            </div>
-          );
-        })}
+      {/* Criar rápido + modo de ver */}
+      <div className="mt-4 flex flex-wrap items-center gap-2">
+        <QuickAdd people={data.people} me={data.me} clientId={clientId} defaultOwner={view === "sem_responsavel" ? "" : data.me}
+          onCreated={() => data.reload()} onError={setErr} />
+        <div className="ml-auto flex rounded-lg border border-line p-0.5 text-sm font-semibold" role="group" aria-label="Modo de ver">
+          {(["lista", "quadro"] as const).map((m) => (
+            <button key={m} onClick={() => pickMode(m)} aria-pressed={mode === m}
+              className={`rounded-md px-3 py-1.5 ${mode === m ? "bg-ink/10 text-ink" : "text-mute hover:text-ink"}`}>{m === "lista" ? "Lista" : "Quadro"}</button>
+          ))}
+        </div>
       </div>
 
+      {mode === "lista" ? (
+        <div className="card mt-3 divide-y divide-line">
+          {list.length === 0 ? (
+            <p className="p-6 text-center text-mute">
+              {data.tasks.length === 0 ? "Nenhuma tarefa ainda. Escreva a primeira na linha acima e aperte Enter." : "Nada por aqui com esses filtros."}
+            </p>
+          ) : list.map((t) => <TaskRow key={t.id} t={t} {...rowProps} />)}
+        </div>
+      ) : (
+        <Board tasks={board} {...rowProps} />
+      )}
       {open && (
         <TaskPanel key={open} id={open === "new" ? null : open} data={data} defaults={{ client_id: clientId || null }}
           onClose={() => setOpen(null)} onOpen={(id) => setOpen(id)} />
       )}
     </>
+  );
+}
+
+// ————————————————————————————————————————————————————————————————
+// Criação rápida, linha da lista e quadro
+// ————————————————————————————————————————————————————————————————
+
+function QuickAdd({ people, me, clientId, defaultOwner, onCreated, onError }: {
+  people: Person[]; me: string; clientId?: string; defaultOwner: string; onCreated: () => void; onError: (m: string) => void;
+}) {
+  const [title, setTitle] = useState("");
+  const [owner, setOwner] = useState(defaultOwner);
+  const [date, setDate] = useState("");
+  const [busy, setBusy] = useState(false);
+  useEffect(() => setOwner(defaultOwner), [defaultOwner]);
+  const go = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const t = title.trim();
+    if (!t || busy) return;
+    setBusy(true); onError("");
+    const { data: x, error } = await supabase.from("tasks").insert({ title: t, client_id: clientId || null, due_at: toIso(date, "18:00") }).select("id").single();
+    if (!error && x && owner) await supabase.from("task_members").insert({ task_id: x.id, user_id: owner, role: "responsavel" });
+    setBusy(false);
+    if (error) { onError(errText(error) || "Não consegui criar."); return; }
+    setTitle(""); setDate("");
+    onCreated();
+  };
+  return (
+    <form onSubmit={go} className="card flex min-w-0 flex-[1_1_520px] flex-wrap items-center gap-2 p-1.5 sm:flex-nowrap">
+      <label className="flex min-w-0 flex-[1_1_100%] items-center gap-2 sm:flex-1">
+        <span className="pl-2 text-lg font-bold text-accent" aria-hidden="true">+</span>
+        <input className="min-w-0 flex-1 bg-transparent py-1.5 text-sm outline-none placeholder:text-mute" placeholder="Nova tarefa… (Enter para criar)"
+          aria-label="Título da nova tarefa" value={title} onChange={(e) => setTitle(e.target.value)} />
+      </label>
+      <select className="inline-field min-w-0 flex-1 sm:w-32 sm:flex-none" aria-label="Responsável da nova tarefa" value={owner} onChange={(e) => setOwner(e.target.value)}>
+        <option value="">Sem responsável</option>
+        {people.map((p) => <option key={p.user_id} value={p.user_id}>{p.user_id === me ? "Eu" : personName(p)}</option>)}
+      </select>
+      <input type="date" className="inline-field min-w-0 flex-1 sm:w-36 sm:flex-none" aria-label="Prazo da nova tarefa" value={date} onChange={(e) => setDate(e.target.value)} />
+      <button className="btn-pri shrink-0 px-3 py-1.5 text-sm" disabled={!title.trim() || busy}>{busy ? "…" : "Criar"}</button>
+    </form>
+  );
+}
+
+type RowProps = {
+  people: Person[]; me: string;
+  peopleById: Record<string, Person>; clientById: Record<string, MiniClient>; catById: Record<string, Category>; typeById: Record<string, TaskType>;
+  subsOf: (id: string) => Task[]; deps: Dep[]; all: Task[];
+  onOpen: (id: string) => void; onDone: (t: Task) => void; onPatch: (t: Task, p: Partial<Task>) => void;
+  onOwner: (t: Task, uid: string) => void; onDue: (t: Task, date: string) => void;
+};
+
+function Meta({ t, clientById, catById, typeById, subsOf, deps, all }: { t: Task } & Pick<RowProps, "clientById" | "catById" | "typeById" | "subsOf" | "deps" | "all">) {
+  const cl = t.client_id ? clientById[t.client_id] : null;
+  const cat = t.category_id ? catById[t.category_id] : null;
+  const typ = t.type_id ? typeById[t.type_id] : null;
+  const subs = subsOf(t.id);
+  const blocked = blockers(t.id, deps, all).length > 0;
+  return (
+    <span className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-mute">
+      {cl && <span className="flex items-center gap-1"><span className="size-2 rounded-full" style={{ background: cl.color }} />{cl.name}</span>}
+      {cat && <span className="flex items-center gap-1"><span className="size-2 rounded-sm" style={{ background: cat.color }} />{cat.name}{typ ? ` · ${typ.name}` : ""}</span>}
+      {subs.length > 0 && <span>{subs.filter((s) => s.status === "concluida").length}/{subs.length} subtarefas</span>}
+      {blocked && <span className="font-semibold text-warn">Bloqueada</span>}
+      {(t.priority === "alta" || t.priority === "urgente") && <span className={`font-semibold ${t.priority === "urgente" ? "text-bad" : "text-warn"}`}>{PRIORITY_LABEL[t.priority]}</span>}
+    </span>
+  );
+}
+
+function DoneButton({ t, onDone }: { t: Task; onDone: (t: Task) => void }) {
+  return (
+    <button aria-label={t.status === "concluida" ? `Reabrir ${t.title}` : `Concluir ${t.title}`} onClick={() => onDone(t)}
+      className={`mt-0.5 grid size-5 shrink-0 place-items-center rounded-full border-2 transition-colors ${t.status === "concluida" ? "border-ok bg-ok text-white" : "border-line hover:border-ok"}`}>
+      {t.status === "concluida" && <svg viewBox="0 0 24 24" className="size-3" fill="none" stroke="currentColor" strokeWidth="3"><path d="M5 12l5 5 9-10" /></svg>}
+    </button>
+  );
+}
+
+function TaskRow({ t, ...p }: { t: Task } & RowProps) {
+  const owner = ownerOf(t) || "";
+  const late = isLate(t);
+  return (
+    <div className="flex flex-wrap items-start gap-x-3 gap-y-2 p-3 hover:bg-paper sm:flex-nowrap">
+      <DoneButton t={t} onDone={p.onDone} />
+      <button className="min-w-0 flex-1 basis-[calc(100%-2rem)] text-left sm:basis-auto" onClick={() => p.onOpen(t.id)}>
+        <span className={`block font-semibold leading-snug ${t.status === "concluida" ? "text-mute line-through" : ""}`}>{t.title}</span>
+        <Meta t={t} {...p} />
+      </button>
+      <div className="ml-8 grid flex-1 grid-cols-3 items-start gap-1 sm:ml-0 sm:flex sm:flex-none sm:gap-2">
+        <select className={`inline-field w-full font-semibold sm:w-32 ${STATUS_TONE[t.status]}`} aria-label={`Status de ${t.title}`} value={t.status}
+          onChange={(e) => p.onPatch(t, { status: e.target.value as TaskStatus })}>
+          {(Object.keys(STATUS_LABEL) as TaskStatus[]).map((s) => <option key={s} value={s}>{STATUS_LABEL[s]}</option>)}
+        </select>
+        <span className="grid min-w-0 sm:w-36">
+          <input type="date" className={`inline-field ${late ? "text-bad" : ""}`} aria-label={`Prazo de ${t.title}`}
+            value={t.due_at ? localParts(t.due_at).date : ""} onChange={(e) => p.onDue(t, e.target.value)} />
+          {t.due_at && <span className={`px-2 text-[11px] ${late ? "font-semibold text-bad" : "text-mute"}`}>{dueLabel(t)}</span>}
+        </span>
+        <select className={`inline-field w-full sm:w-32 ${owner ? "" : "font-semibold text-warn"}`} aria-label={`Responsável por ${t.title}`} value={owner}
+          onChange={(e) => p.onOwner(t, e.target.value)}>
+          <option value="">Sem responsável</option>
+          {p.people.map((x) => <option key={x.user_id} value={x.user_id}>{x.user_id === p.me ? "Eu" : personName(x)}</option>)}
+        </select>
+      </div>
+    </div>
+  );
+}
+
+const COLUMNS: TaskStatus[] = ["a_fazer", "em_andamento", "em_revisao", "concluida"];
+
+function Board({ tasks, ...p }: { tasks: Task[] } & RowProps) {
+  const [over, setOver] = useState<TaskStatus | null>(null);
+  const [dragging, setDragging] = useState<string | null>(null);
+  const drop = (s: TaskStatus) => {
+    const t = tasks.find((x) => x.id === dragging);
+    setOver(null); setDragging(null);
+    if (t && t.status !== s) p.onPatch(t, { status: s });
+  };
+  return (
+    <div className="mt-3 grid gap-3 overflow-x-auto pb-2 md:grid-cols-4">
+      {COLUMNS.map((s) => {
+        const col = tasks.filter((t) => t.status === s);
+        return (
+          <section key={s} aria-label={STATUS_LABEL[s]}
+            onDragOver={(e) => { e.preventDefault(); setOver(s); }} onDragLeave={() => setOver((o) => (o === s ? null : o))} onDrop={(e) => { e.preventDefault(); drop(s); }}
+            className={`flex min-h-40 min-w-0 flex-col rounded-xl border p-2 transition-colors ${over === s ? "border-accent bg-accent/5" : "border-line bg-ink/[0.02]"}`}>
+            <h3 className="flex items-center justify-between px-1.5 pb-2 pt-1 text-sm font-extrabold">
+              <span className="flex items-center gap-2"><span className={`size-2 rounded-full ${s === "concluida" ? "bg-ok" : s === "em_revisao" ? "bg-warn" : s === "em_andamento" ? "bg-accent" : "bg-mute"}`} />{STATUS_LABEL[s]}</span>
+              <span className="num text-xs text-mute">{col.length}</span>
+            </h3>
+            <div className="grid gap-2">
+              {col.map((t) => {
+                const owner = p.peopleById[ownerOf(t) || ""];
+                const late = isLate(t);
+                return (
+                  <article key={t.id} draggable onDragStart={(e) => { setDragging(t.id); e.dataTransfer.effectAllowed = "move"; e.dataTransfer.setData("text/plain", t.id); }}
+                    onDragEnd={() => { setDragging(null); setOver(null); }}
+                    className={`card cursor-grab p-3 active:cursor-grabbing ${dragging === t.id ? "opacity-40" : ""}`}>
+                    <div className="flex items-start gap-2">
+                      <DoneButton t={t} onDone={p.onDone} />
+                      <button className="min-w-0 flex-1 text-left" onClick={() => p.onOpen(t.id)}>
+                        <span className={`block text-sm font-semibold leading-snug ${t.status === "concluida" ? "text-mute line-through" : ""}`}>{t.title}</span>
+                        <Meta t={t} {...p} />
+                      </button>
+                    </div>
+                    <div className="mt-2 flex items-center justify-between gap-2 text-xs">
+                      <span className={late ? "font-semibold text-bad" : "text-mute"}>{t.due_at ? `${fmtDate(t.due_at)} · ${dueLabel(t)}` : "sem prazo"}</span>
+                      <span className={owner ? "truncate text-mute" : "font-semibold text-warn"}>{owner ? (owner.user_id === p.me ? "Eu" : personName(owner)) : "sem responsável"}</span>
+                    </div>
+                    {/* sem arrastar (teclado, celular): troca a etapa por aqui */}
+                    <select className="inline-field mt-2 w-full text-xs md:sr-only md:focus:not-sr-only" aria-label={`Mover ${t.title} para`} value={t.status}
+                      onChange={(e) => p.onPatch(t, { status: e.target.value as TaskStatus })}>
+                      {(Object.keys(STATUS_LABEL) as TaskStatus[]).map((x) => <option key={x} value={x}>{STATUS_LABEL[x]}</option>)}
+                    </select>
+                  </article>
+                );
+              })}
+              {col.length === 0 && <p className="px-1.5 py-4 text-center text-xs text-mute">{over === s ? "Solte aqui" : "Nada aqui"}</p>}
+            </div>
+          </section>
+        );
+      })}
+    </div>
   );
 }
 

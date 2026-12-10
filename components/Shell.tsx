@@ -86,9 +86,9 @@ export default function Shell({ children }: { children: React.ReactNode }) {
   return (
     <div className="app-dark flex flex-col">
       <header className="sticky top-0 z-20 border-b border-line bg-[#0f0d0c]/85 backdrop-blur-md">
-        <div className="mx-auto flex h-14 max-w-6xl items-center gap-x-8 px-4">
+        <div className="mx-auto flex h-14 max-w-6xl items-center gap-x-4 px-4 sm:gap-x-8">
           <Link href="/" aria-label="AprovaPost" className="shrink-0"><Logo size="size-7" /></Link>
-          <nav className="flex h-full gap-6" aria-label="Seções">
+          <nav className="flex h-full min-w-0 gap-4 overflow-x-auto whitespace-nowrap [scrollbar-width:none] sm:gap-6" aria-label="Seções">
             {nav.map((n) => {
               const on = n.href === "/" ? path === "/" || path.startsWith("/clientes") || path.startsWith("/entregas") : path.startsWith(n.href);
               return (
@@ -100,7 +100,7 @@ export default function Shell({ children }: { children: React.ReactNode }) {
               );
             })}
           </nav>
-          <div className="ml-auto flex items-center gap-4 text-sm text-mute">
+          <div className="ml-auto flex shrink-0 items-center gap-4 text-sm text-mute">
             {askNotify && <button className="hidden font-semibold text-accent hover:underline sm:inline" onClick={() => Notification.requestPermission()}>Ativar avisos</button>}
             <span className="hidden max-w-48 truncate lg:inline">{email}</span>
             <button onClick={out} className="font-semibold text-ink/80 hover:text-ink">Sair</button>

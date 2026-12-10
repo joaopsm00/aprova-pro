@@ -51,6 +51,8 @@ body { font-family: var(--font-sans); -webkit-font-smoothing: antialiased; font-
   .btn-pri { @apply inline-flex min-h-10 items-center justify-center gap-2 rounded-lg bg-pri px-4 text-sm font-bold text-pri-fg transition hover:brightness-110 active:translate-y-px disabled:opacity-50; }
   .card { @apply rounded-2xl border border-line bg-card; }
   .chip { @apply inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-semibold; }
+  /* campo discreto dentro de listas: só aparece a borda ao passar o mouse */
+  .inline-field { @apply min-h-8 rounded-md border border-transparent bg-transparent px-2 py-1 text-xs text-ink outline-none transition-colors hover:border-line focus:border-accent focus:ring-2 focus:ring-accent/20 [color-scheme:dark]; }
 }
 
 /* Cantos de visor (a moldura do logo). Uso: <div class="viewfinder"> … </div> */
