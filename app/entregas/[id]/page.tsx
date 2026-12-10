@@ -42,7 +42,7 @@ function Editor() {
   const [adding, setAdding] = useState(false);
   const [agencyRem, setAgencyRem] = useState("");
   const [agencyRounds, setAgencyRounds] = useState<number | null>(null);
-  const [cards, setCards] = useState<{ id: string; post_id: string | null; delivery_id: string | null }[]>([]);
+  const [cards, setCards] = useState<{ id: string; post_id: string | null; delivery_id: string | null; stage_post_id?: string | null }[]>([]);
   const [team, setTeam] = useState<{ me: string; members: Mentionable[] }>({ me: "", members: [] });
   const [events, setEvents] = useState<{ id: string; kind: string; name: string | null; detail: string | null; created_at: string }[]>([]);
   const pending = useRef<Record<string, Partial<Post>>>({});
@@ -105,11 +105,13 @@ function Editor() {
   const loadCards = async () => {
     const { data: ps } = await supabase.from("posts").select("id").eq("delivery_id", id);
     const ids = ((ps as { id: string }[]) || []).map((x) => x.id);
-    const [a, b] = await Promise.all([
-      supabase.from("tasks").select("id,post_id,delivery_id").eq("delivery_id", id),
-      ids.length ? supabase.from("tasks").select("id,post_id,delivery_id").in("post_id", ids) : Promise.resolve({ data: [] }),
+    const sel = "id,post_id,delivery_id,stage_post_id";
+    const [a, b, c2] = await Promise.all([
+      supabase.from("tasks").select(sel).eq("delivery_id", id),
+      ids.length ? supabase.from("tasks").select(sel).in("post_id", ids) : Promise.resolve({ data: [] }),
+      ids.length ? supabase.from("tasks").select(sel).in("stage_post_id", ids) : Promise.resolve({ data: [] }),
     ]);
-    setCards([...((a.data as typeof cards) || []), ...((b.data as typeof cards) || [])]);
+    setCards([...((a.data as typeof cards) || []), ...((b.data as typeof cards) || []), ...((c2.data as typeof cards) || [])]);
   };
   useEffect(() => { loadCards(); }, [id, d?.plan_status]); // eslint-disable-line react-hooks/exhaustive-deps
   const patchPost = (pid: string, patch: Partial<Post>) => {
@@ -346,6 +348,7 @@ function Editor() {
   const planCard = cards.find((t) => t.delivery_id === id);
   const postCards = cards.filter((t) => t.post_id);
   const cardOf = (pid: string) => postCards.find((t) => t.post_id === pid)?.id;
+  const recOf = (pid: string) => cards.find((t) => t.stage_post_id === pid)?.id;
 
   return (
     <>
@@ -392,10 +395,10 @@ function Editor() {
       <div id="etapa-cronograma" className="scroll-mt-20">
         <PlanBar d={d} posts={posts} link={link} onDelivery={saveDelivery} onPosts={reloadPosts} />
         <p className="mt-2 text-sm text-mute">
-          {planCard && <>Em Demandas: <Link className="font-semibold text-ink underline" href={`/demandas?d=${planCard.id}`}>card “Cronograma”</Link> (anda sozinho conforme o cliente responde). </>}
+          {planCard && <>Em Demandas: <Link className="font-semibold text-ink underline" href={`/demandas?d=${planCard.id}`}>card da entrega</Link>, com as tarefas de cada post dentro. </>}
           {postCards.length > 0
-            ? <><b className="text-ink">{postCards.length} de {posts.length} posts</b> já viraram card de produção · <Link className="font-semibold text-ink underline" href="/demandas">ver no quadro</Link></>
-            : posts.length > 0 && planOpen ? <>Os cards de produção de cada post nascem em Demandas quando o cliente aprovar o cronograma.</> : null}
+            ? <><b className="text-ink">{postCards.length} de {posts.length} posts</b> já viraram tarefas (reels: gravar e editar; artes: criar) · <Link className="font-semibold text-ink underline" href="/demandas">ver no quadro</Link></>
+            : posts.length > 0 && planOpen ? <>Quando o cliente aprovar o cronograma, cada post vira tarefas dentro desse card: reels ganham Gravar e Editar, artes ganham Criar arte.</> : null}
         </p>
         {(planOpen || !posts.length) && (
           <ImportCronograma deliveryId={id} clientId={c.id} title={d.title} posts={posts} beforeApply={flush} onDone={reloadPosts} />
@@ -481,7 +484,7 @@ function Editor() {
         <div className="mt-4 grid gap-3">
           {posts.map((p) => (
             <PostRow key={p.id} p={p} handle={c.handle} limit={roundLimit(c, { max_rounds: agencyRounds })}
-              onReopen={() => reopen(p)} team={team} card={cardOf(p.id)} publishing={publishingId === p.id} phase={publishingId === p.id ? publishPhase : null}
+              onReopen={() => reopen(p)} team={team} card={cardOf(p.id)} rec={recOf(p.id)} publishing={publishingId === p.id} phase={publishingId === p.id ? publishPhase : null}
               onPatch={patchPost} onDelete={delPost} onSwap={() => setSwapping(p)} onUnpin={() => unpin(p)} onPublish={() => publishNow(p)} />
           ))}
         </div>
@@ -521,7 +524,7 @@ function useRatioIssues(p: Post) {
   return issues;
 }
 
-function PostRow({ p, handle, limit, publishing, phase, onPatch, onDelete, onSwap, onUnpin, onPublish, onReopen, team, card }: { p: Post; card?: string; handle: string | null; limit: number | null; onReopen: () => void; team: { me: string; members: Mentionable[] }; publishing: boolean; phase: "saving" | "sending" | null; onPatch: (id: string, patch: Partial<Post>) => void; onDelete: (id: string) => void; onSwap: () => void; onUnpin: () => void; onPublish: () => void }) {
+function PostRow({ p, handle, limit, publishing, phase, onPatch, onDelete, onSwap, onUnpin, onPublish, onReopen, team, card, rec }: { p: Post; card?: string; rec?: string; handle: string | null; limit: number | null; onReopen: () => void; team: { me: string; members: Mentionable[] }; publishing: boolean; phase: "saving" | "sending" | null; onPatch: (id: string, patch: Partial<Post>) => void; onDelete: (id: string) => void; onSwap: () => void; onUnpin: () => void; onPublish: () => void }) {
   const { date, time } = localParts(p.scheduled_at);
   const [open, setOpen] = useState(false);
   const [openScript, setOpenScript] = useState(false);
@@ -586,7 +589,8 @@ function PostRow({ p, handle, limit, publishing, phase, onPatch, onDelete, onSwa
         <div className="mt-2 flex flex-wrap items-center gap-4 text-xs font-semibold">
           <button className={p.caption?.trim() || open ? "text-mute hover:text-ink" : "text-accent hover:underline"} onClick={() => setOpen(!open)}>{open ? "Fechar legenda" : p.caption?.trim() ? "Legenda do Instagram ✓" : "+ Legenda do Instagram"}</button>
           <button className={p.script?.trim() || openScript ? "text-mute hover:text-ink" : "text-accent hover:underline"} onClick={() => setOpenScript(!openScript)}>{openScript ? "Fechar roteiro" : p.script?.trim() ? "Roteiro ✓" : "+ Roteiro"}</button>
-          {card && <Link className="text-mute hover:text-ink" href={`/demandas?d=${card}`}>Card da produção ↗</Link>}
+          {rec && <Link className="text-mute hover:text-ink" href={`/demandas?d=${rec}`}>Gravação ↗</Link>}
+          {card && <Link className="text-mute hover:text-ink" href={`/demandas?d=${card}`}>{p.kind === "reels" ? "Edição" : "Arte"} ↗</Link>}
           <button className="text-mute hover:text-ink" onClick={() => setTalk(!talk)}>{talk ? "Fechar conversa" : "Conversa da equipe"}</button>
           <button className="text-mute hover:text-ink" onClick={() => setHistory(!history)}>{history ? "Fechar histórico" : "Histórico"}</button>
           <button className="text-mute hover:text-ink" onClick={onSwap}>{p.kind === "reels" ? "Trocar vídeo ou capa" : p.kind === "carrossel" ? "Lâminas" : "Trocar arte"} · colar link</button>
