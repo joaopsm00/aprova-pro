@@ -533,6 +533,13 @@ function PlanReview({ data, token, who, readOnly, onDone }: { data: Data; token:
   const [confirm, setConfirm] = useState(false);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
+  // abre "próximos passos" quando o cliente termina de aprovar (não ao reabrir o link já aprovado)
+  const [next, setNext] = useState(false);
+  const wasDone = useRef(done);
+  useEffect(() => {
+    if (done && !wasDone.current && !readOnly) setNext(true);
+    wasDone.current = done;
+  }, [done, readOnly]);
   const all = async () => {
     setBusy(true); setErr("");
     const { error } = await supabase.rpc("approve_plan", { token, who: who || null });
@@ -551,6 +558,7 @@ function PlanReview({ data, token, who, readOnly, onDone }: { data: Data; token:
         <div className="card mb-8 border-ok/40 p-5">
           <p className="text-lg font-bold text-ok">Cronograma aprovado ✓</p>
           <p className="mt-1 text-sm text-mute">{data.agency.name} já começou a produção. Quando o conteúdo estiver pronto, você recebe o link para a aprovação final.</p>
+          <button className="btn mt-3" onClick={() => setNext(true)}>Ver os próximos passos</button>
         </div>
       ) : (
         <div className="mb-8">
@@ -603,7 +611,48 @@ function PlanReview({ data, token, who, readOnly, onDone }: { data: Data; token:
           {err && <p className="mx-auto mt-2 max-w-3xl text-sm text-bad" role="alert">{err}</p>}
         </div>
       )}
+      {next && <NextSteps posts={posts} agency={data.agency.name} onClose={() => setNext(false)} />}
     </>
+  );
+}
+
+/** Tela depois do cronograma aprovado: o que acontece agora, em linguagem do cliente. */
+function NextSteps({ posts, agency, onClose }: { posts: P[]; agency: string; onClose: () => void }) {
+  useEffect(() => {
+    const esc = (e: KeyboardEvent) => { if (e.key === "Escape") onClose(); };
+    window.addEventListener("keydown", esc);
+    return () => window.removeEventListener("keydown", esc);
+  }, [onClose]);
+  const n = (k: Kind) => posts.filter((p) => p.kind === k).length;
+  const videos = n("reels"), arts = n("carrossel") + n("estatico");
+  const plural = (q: number, one: string, many: string) => `${q} ${q === 1 ? one : many}`;
+  const steps = [
+    ...(videos ? [{ t: "Gravação", d: `${plural(videos, "vídeo para gravar", "vídeos para gravar")}. A equipe vai combinar com você o melhor dia e horário.` }] : []),
+    { t: videos && arts ? "Edição e artes" : videos ? "Edição" : "Criação das artes", d: [videos ? plural(videos, "vídeo editado", "vídeos editados") : "", arts ? plural(arts, "arte criada", "artes criadas") : ""].filter(Boolean).join(" e ") + " a partir do que você aprovou." },
+    { t: "Revisão da equipe", d: `${agency} confere tudo antes de te mostrar.` },
+    { t: "Sua aprovação final", d: "Você recebe um link igual a este, agora com os vídeos e artes prontos, para aprovar ou pedir ajuste." },
+    { t: "Agendamento", d: "Com tudo aprovado, os posts são agendados nas datas do cronograma." },
+  ];
+  return (
+    <div className="fixed inset-0 z-50 grid place-items-center bg-black/70 p-4" onClick={onClose} role="dialog" aria-modal="true" aria-label="Próximos passos">
+      <div className="card max-h-[90vh] w-full max-w-lg overflow-y-auto p-6" onClick={(e) => e.stopPropagation()}>
+        <p className="text-sm font-semibold text-ok">Cronograma aprovado ✓</p>
+        <h2 className="mt-1 text-2xl font-extrabold tracking-tight">Obrigado! Agora é com a gente.</h2>
+        <p className="mt-2 text-[15px] text-mute">Veja o que acontece a partir de agora:</p>
+        <ol className="mt-5 grid gap-4">
+          {steps.map((s, i) => (
+            <li key={s.t} className="grid grid-cols-[2rem_minmax(0,1fr)] gap-3">
+              <span className={`grid size-8 place-items-center rounded-full text-sm font-bold ${i === 0 ? "bg-accent text-black" : "bg-paper text-mute"}`}>{i + 1}</span>
+              <div>
+                <p className="font-bold">{s.t}{i === 0 && <span className="ml-2 text-xs font-semibold text-accent">próximo passo</span>}</p>
+                <p className="mt-0.5 text-sm text-ink/80">{s.d}</p>
+              </div>
+            </li>
+          ))}
+        </ol>
+        <button className="btn-pri mt-6 w-full" onClick={onClose}>Entendi</button>
+      </div>
+    </div>
   );
 }
 
