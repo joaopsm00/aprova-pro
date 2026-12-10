@@ -75,7 +75,7 @@ function UserMenu({ email, name, cargo, askNotify, canTeam, onOut }: { email: st
             {canTeam && (
               <Link role="menuitem" href="/equipe" onClick={() => setOpen(false)} className={`${item} text-ink hover:bg-paper`}>
                 <span className="grid size-8 place-items-center rounded-lg bg-raised text-mute"><Ico d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8M22 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75" /></span>
-                <span className="min-w-0"><span className="block">Equipe e avisos</span><span className="block text-xs font-normal text-mute">Cargos, convites e o que te avisa</span></span>
+                <span className="min-w-0"><span className="block">Equipe, cargos e avisos</span><span className="block text-xs font-normal text-mute">Pessoas, convites, marca e o que te avisa</span></span>
               </Link>
             )}
           </div>
@@ -178,10 +178,10 @@ export default function Shell({ children }: { children: React.ReactNode }) {
     { href: "/gravacoes", label: "Gravações" },
     { href: "/relatorios", label: "Relatórios" },
     { href: "/equipe", label: "Equipe" },
-  ].filter((n) => access.pages.includes(n.href));
+  ].filter((n) => n.href !== "/equipe" && access.pages.includes(n.href)); // Equipe fica no menu da foto
   const askNotify = typeof Notification !== "undefined" && Notification.permission === "default";
   return (
-    <div className="app-dark flex flex-col">
+    <div className="app-dark flex flex-col overflow-x-clip">
       <header className="sticky top-0 z-20 border-b border-line bg-[#0f0d0c]/85 backdrop-blur-md">
         <div className="mx-auto flex h-14 max-w-6xl items-center gap-x-5 px-4 sm:gap-x-7">
           <Link href={homeOf(access)} aria-label="AprovaPost" className="shrink-0"><span className="sm:hidden"><Mark className="size-7" /></span><span className="hidden sm:inline"><Logo size="size-7" /></span></Link>

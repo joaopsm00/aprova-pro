@@ -244,27 +244,32 @@ function Demandas() {
         </div>
       )}
       {view === "quadro" ? (
-        <div data-board className="-mx-4 mt-6 hidden gap-3 overflow-x-auto px-4 pb-6 sm:flex" style={{ scrollbarWidth: "thin" }}>
+        <div data-board className="mt-6 hidden h-[calc(100vh-250px)] min-h-[440px] gap-3 overflow-x-auto pb-3 sm:flex mx-[calc(50%-50vw)] px-[max(1rem,calc(50vw-36rem))]" style={{ scrollbarWidth: "thin" }}>
           {b.columns.map((c) => {
             const list = shown.filter((t) => t.column_id === c.id).sort(byPosition);
             const over = drag?.over === `col:${c.id}`;
             return (
               <section key={c.id} data-drop={`col:${c.id}`} aria-label={c.name}
-                className={`flex w-[288px] shrink-0 flex-col rounded-2xl border bg-card/60 ${over ? "border-accent" : "border-line"}`}>
-                <header className="flex items-center gap-2 px-3 pb-2 pt-3">
-                  <span className="size-2.5 rounded-full" style={{ background: c.color }} />
-                  <h2 className="min-w-0 flex-1 truncate text-sm font-extrabold">{c.name}</h2>
-                  <span className="num text-xs font-semibold text-mute">{list.length}</span>
-                  <button className="grid size-7 place-items-center rounded-md text-mute hover:bg-paper hover:text-ink" onClick={() => setAdding(c.id)} aria-label={`Nova demanda em ${c.name}`}>+</button>
+                className={`flex h-full w-[272px] shrink-0 flex-col rounded-xl transition-colors ${over ? "ring-2 ring-accent/70" : ""}`}
+                style={{ background: `color-mix(in srgb, ${c.color} 7%, #151210)` }}>
+                <header className="flex items-center gap-2 px-2.5 pb-2 pt-2.5">
+                  <span className="flex min-w-0 items-center gap-1.5 rounded-md px-2 py-1 text-[11px] font-extrabold uppercase tracking-wide text-[#120c06]" style={{ background: c.color }}>
+                    <span className="truncate">{c.name}</span>
+                  </span>
+                  <span className="num text-xs font-bold text-mute">{list.length}</span>
+                  <button className="ml-auto grid size-7 place-items-center rounded-md text-mute hover:bg-white/5 hover:text-ink" onClick={() => setAdding(c.id)} aria-label={`Nova demanda em ${c.name}`}>
+                    <svg viewBox="0 0 24 24" className="size-4" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" aria-hidden><path d="M12 5v14M5 12h14" /></svg>
+                  </button>
                 </header>
-                <div className="flex min-h-24 flex-1 flex-col gap-2 px-2 pb-2">
+                <div className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto px-2 pb-2" style={{ scrollbarWidth: "thin" }}>
                   {adding === c.id && <QuickAdd onDone={(t) => { setAdding(null); if (t) quickAdd(c.id, t); }} />}
                   {list.map((t) => (
                     <Card key={t.id} t={t} b={b} dragging={drag?.id === t.id} onOpen={() => open(t.id)} handle={start(t.id, t.title)} done={doneCols.has(t.column_id)} />
                   ))}
-                  {list.length === 0 && adding !== c.id && (
-                    <button className="rounded-xl border border-dashed border-line p-4 text-sm text-mute hover:border-mute/60 hover:text-ink" onClick={() => setAdding(c.id)}>
-                      {n > 0 ? "Nada aqui com esse filtro" : "+ Adicionar demanda"}
+                  {adding !== c.id && (
+                    <button className="flex items-center gap-1.5 rounded-lg px-2 py-2 text-left text-sm font-semibold text-mute hover:bg-white/5 hover:text-ink" onClick={() => setAdding(c.id)}>
+                      <svg viewBox="0 0 24 24" className="size-4" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" aria-hidden><path d="M12 5v14M5 12h14" /></svg>
+                      {list.length === 0 && n > 0 ? "Nada aqui com esse filtro" : "Nova demanda"}
                     </button>
                   )}
                 </div>
@@ -362,36 +367,53 @@ function Card({ t, b, onOpen, handle, onMove, dragging, done }: {
   const cover = t.post ? coverOf(t.post) : null;
   const inClient = b.columns.find((c) => c.id === t.column_id)?.role === "cliente";
   const chip = t.post && (t.post.approval !== "pendente" || inClient) ? APPROVAL_CHIP[t.post.approval] : null;
+  const parent = t.parent_id ? b.tasks.find((x) => x.id === t.parent_id) : null;
   return (
-    <article data-card={t.id} className={`group relative rounded-xl border border-line bg-raised transition ${dragging ? "opacity-40" : "hover:border-mute/60"}`}>
-      <button className="flex w-full gap-3 p-3 pr-11 text-left" onClick={onOpen}>
-        {cover && <span className="h-[72px] w-14 shrink-0 overflow-hidden rounded-md bg-paper"><img src={thumb(cover, 160)} alt="" loading="lazy" className="size-full object-cover" referrerPolicy="no-referrer" /></span>}
-        <span className="block min-w-0 flex-1">
-        {chip && <span className={`chip mb-1.5 ${chip.cls}`}>{chip.text}</span>}
-        {t.parent_id && (() => { const pt = b.tasks.find((x) => x.id === t.parent_id); return pt ? <span className="mb-1 block truncate text-xs font-semibold text-mute">↳ {pt.title}</span> : null; })()}
-        {labels.length > 0 && (
-          <span className="mb-2 flex flex-wrap gap-1">
-            {labels.map((l) => <span key={l.id} className="rounded px-1.5 py-0.5 text-[11px] font-bold leading-none" style={{ background: l.color + "26", color: l.color }}>{l.name}</span>)}
-          </span>
-        )}
-        <span className={`block text-[15px] font-semibold leading-snug ${done ? "text-mute line-through decoration-mute/50" : ""}`}>
-          {t.priority >= 2 && <span className={`mr-1 ${PRIORITIES[t.priority].cls}`} title={`Prioridade ${PRIORITIES[t.priority].label}`}>{t.priority === 3 ? "‼" : "!"}</span>}
-          {t.title}
-        </span>
-        <span className="mt-2.5 flex flex-wrap items-center gap-x-2 gap-y-1.5 text-xs text-mute">
-          {client && <span className="flex min-w-[5.5rem] max-w-full flex-1 items-center gap-1.5"><Avatar name={client.name} color={client.color} url={client.avatar_url} className="size-4 text-[9px]" /><span className="truncate">{client.name}</span></span>}
-          {t.due_at && (
-            <span className={`num shrink-0 rounded px-1.5 py-0.5 font-semibold ${late ? "bg-bad/15 text-bad" : "bg-paper"}`}>
-              {fmtDate(t.due_at)}{t.due_has_time ? ` ${fmtTime(t.due_at)}` : ""}
+    <article data-card={t.id} className={`group relative shrink-0 overflow-hidden rounded-lg border border-white/5 bg-[#221e1b] shadow-sm shadow-black/40 transition ${dragging ? "opacity-40" : "hover:border-white/15 hover:bg-[#26221e]"}`}>
+      <button className="block w-full text-left" onClick={onOpen}>
+        {cover && <span className="block h-28 w-full overflow-hidden bg-paper"><img src={thumb(cover, 400)} alt="" loading="lazy" className="size-full object-cover" referrerPolicy="no-referrer" /></span>}
+        <span className="block p-3 pr-9">
+          {parent && <span className="mb-1 block truncate text-[11px] font-semibold text-mute">↳ {parent.title}</span>}
+          <span className={`block text-sm font-semibold leading-snug ${done ? "text-mute line-through decoration-mute/50" : "text-ink"}`}>{t.title}</span>
+          {client && (
+            <span className="mt-1.5 flex min-w-0 items-center gap-1.5 text-xs text-mute">
+              <Avatar name={client.name} color={client.color} url={client.avatar_url} className="size-4 text-[9px]" /><span className="truncate">{client.name}</span>
             </span>
           )}
-          {ck.length > 0 && <span className={`num shrink-0 ${ckDone === ck.length ? "text-ok" : ""}`}>☑ {ckDone}/{ck.length}</span>}
-          <span className="ml-auto flex shrink-0 -space-x-1.5">
-            {who.slice(0, 3).map((m) => (
-              <span key={m.user_id} title={memberName(m)} className="grid size-6 place-items-center rounded-full border-2 border-raised bg-[#3a332c] text-[10px] font-bold text-ink">{initials(memberName(m))}</span>
-            ))}
+          {(labels.length > 0 || chip) && (
+            <span className="mt-2 flex flex-wrap gap-1">
+              {chip && <span className={`chip ${chip.cls}`}>{chip.text}</span>}
+              {labels.map((l) => <span key={l.id} className="rounded px-1.5 py-0.5 text-[10px] font-bold leading-none" style={{ background: l.color + "26", color: l.color }}>{l.name}</span>)}
+            </span>
+          )}
+          <span className="mt-2.5 flex items-center gap-2 text-xs text-mute">
+            <span className="flex shrink-0 -space-x-1.5">
+              {who.length ? who.slice(0, 3).map((m) => (
+                <span key={m.user_id} title={memberName(m)} className="grid size-6 place-items-center rounded-full border-2 border-[#221e1b] bg-gradient-to-br from-accent to-accent2 text-[10px] font-extrabold text-[#1a0d00]">{initials(memberName(m))}</span>
+              )) : (
+                <span title="Sem responsável" className="grid size-6 place-items-center rounded-full border border-dashed border-mute/50">
+                  <svg viewBox="0 0 24 24" className="size-3" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden><circle cx="12" cy="8" r="4" /><path d="M4 21a8 8 0 0 1 16 0" /></svg>
+                </span>
+              )}
+            </span>
+            {t.due_at && (
+              <span className={`num flex shrink-0 items-center gap-1 font-semibold ${late ? "text-bad" : ""}`} title="Prazo">
+                <svg viewBox="0 0 24 24" className="size-3.5" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden><rect x="3" y="5" width="18" height="16" rx="2" /><path d="M16 3v4M8 3v4M3 10h18" /></svg>
+                {fmtDate(t.due_at)}{t.due_has_time ? ` ${fmtTime(t.due_at)}` : ""}
+              </span>
+            )}
+            {t.priority >= 2 && (
+              <span className={`shrink-0 ${PRIORITIES[t.priority].cls}`} title={`Prioridade ${PRIORITIES[t.priority].label}`}>
+                <svg viewBox="0 0 24 24" className="size-3.5" fill="currentColor" aria-hidden><path d="M5 21V4h11l-1.5 4L16 12H7v9z" /></svg>
+              </span>
+            )}
+            {ck.length > 0 && (
+              <span className={`num ml-auto flex shrink-0 items-center gap-1 ${ckDone === ck.length ? "text-ok" : ""}`} title="Checklist">
+                <svg viewBox="0 0 24 24" className="size-3.5" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden><path d="m9 11 3 3L22 4M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11" /></svg>
+                {ckDone}/{ck.length}
+              </span>
+            )}
           </span>
-        </span>
         </span>
       </button>
       {onMove ? (
@@ -400,7 +422,7 @@ function Card({ t, b, onOpen, handle, onMove, dragging, done }: {
           <svg viewBox="0 0 24 24" className="size-5" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6" /></svg>
         </button>
       ) : handle && <span onPointerDown={handle} role="button" aria-label={`Arrastar ${t.title}`} title="Arrastar"
-        className="absolute right-1 top-1 grid size-8 cursor-grab touch-none place-items-center rounded-md text-mute/70 hover:bg-paper hover:text-ink active:cursor-grabbing">
+        className={`absolute right-1 top-1.5 ${cover ? "bg-black/50 text-white" : ""} grid size-7 cursor-grab touch-none place-items-center rounded-md text-mute/60 opacity-0 transition group-hover:opacity-100 hover:bg-white/5 hover:text-ink focus:opacity-100 active:cursor-grabbing`}>
         <svg viewBox="0 0 24 24" className="size-4" fill="currentColor" aria-hidden="true"><circle cx="9" cy="6" r="1.6" /><circle cx="15" cy="6" r="1.6" /><circle cx="9" cy="12" r="1.6" /><circle cx="15" cy="12" r="1.6" /><circle cx="9" cy="18" r="1.6" /><circle cx="15" cy="18" r="1.6" /></svg>
       </span>}
     </article>
