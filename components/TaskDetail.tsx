@@ -1,13 +1,13 @@
 "use client";
 import MentionBox, { CommentText } from "@/components/MentionBox";
 import { useEffect, useState } from "react";
-import Sheet from "@/components/Sheet";
 import DeleteButton from "@/components/Confirm";
 import { supabase } from "@/lib/supabase";
-import { localParts, relTime, toIso } from "@/lib/dates";
+import { fmtDate, localParts, relTime, toIso } from "@/lib/dates";
 import { APPROVAL_CHIP, PRIORITIES, initials, isLate, memberName, type Board, type Task } from "@/lib/tasks";
 import { coverOf, thumb } from "@/lib/drive";
 import Link from "next/link";
+import { Calendar, TimeInput } from "@/components/DateInput";
 
 type Item = { id: string; text: string; done: boolean; position: number };
 type Comment = { id: string; user_id: string | null; body: string; created_at: string };
@@ -22,8 +22,7 @@ export default function TaskDetail({ task, b, onClose, onChanged }: { task: Task
   const [events, setEvents] = useState<Ev[]>([]);
   const [newItem, setNewItem] = useState("");
   const [err, setErr] = useState("");
-  const [tab, setTab] = useState<"comentarios" | "historico">("comentarios");
-
+  
   const loadExtra = async () => {
     const [i, c, e] = await Promise.all([
       supabase.from("task_checklist").select("id,text,done,position").eq("task_id", task.id).order("position"),
@@ -110,206 +109,300 @@ export default function TaskDetail({ task, b, onClose, onChanged }: { task: Task
   const name = (uid: string | null) => (uid ? memberName(b.members.find((m) => m.user_id === uid)) : "Cliente");
   const done = items.filter((i) => i.done).length;
 
+  const [menu, setMenu] = useState<{ kind: string; x: number; y: number } | null>(null);
+  const [feed, setFeed] = useState<"tudo" | "comentarios">("tudo");
+  const openMenu = (kind: string) => (e: React.MouseEvent) => {
+    const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
+    setMenu(menu?.kind === kind ? null : { kind, x: Math.max(8, Math.min(r.left, window.innerWidth - 264)), y: r.bottom + 6 });
+  };
+  const client = b.clients.find((c) => c.id === t.client_id);
+  const who = t.task_assignees.map((a) => b.members.find((m) => m.user_id === a.user_id)).filter(Boolean) as typeof b.members;
+  const doneCol = b.columns.find((c) => c.role === "concluido");
+  const late = isLate(t) && col?.role !== "concluido";
+  const prio = PRIORITIES.find((p) => p.v === t.priority) || PRIORITIES[1];
+  const activity = [
+    ...comments.map((c) => ({ k: "c" as const, id: c.id, at: c.created_at, c })),
+    ...(feed === "tudo" ? events.map((e) => ({ k: "e" as const, id: e.id, at: e.created_at, e })) : []),
+  ].sort((x, y) => x.at.localeCompare(y.at));
+  const subs = b.tasks.filter((x) => x.parent_id === t.id);
+  const parent = t.parent_id ? b.tasks.find((x) => x.id === t.parent_id) : null;
+  const val = "flex min-h-8 min-w-0 flex-1 items-center gap-2 rounded-md px-2 py-1 text-left text-sm transition hover:bg-white/5";
+  const check = <svg viewBox="0 0 24 24" className="ml-auto size-4 shrink-0 text-accent" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" aria-hidden><path d="m5 12 5 5L20 7" /></svg>;
+  const today = new Date();
+  const dayIso = (n: number) => { const x = new Date(today); x.setDate(x.getDate() + n); return x.toLocaleDateString("en-CA", { timeZone: "America/Sao_Paulo" }); };
+  const monday = (() => { const x = new Date(today); x.setDate(x.getDate() + ((8 - x.getDay()) % 7 || 7)); return x.toLocaleDateString("en-CA", { timeZone: "America/Sao_Paulo" }); })();
+
+  useEffect(() => {
+    const k = (e: KeyboardEvent) => { if (e.key === "Escape") { if (menu) setMenu(null); else onClose(); } };
+    window.addEventListener("keydown", k);
+    const o = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    return () => { window.removeEventListener("keydown", k); document.body.style.overflow = o; };
+  }, [onClose, menu]);
+
   return (
-    <Sheet title={col ? col.name : "Demanda"} onClose={onClose} wide>
-      <textarea className="mb-4 w-full resize-none bg-transparent text-xl font-extrabold leading-snug outline-none focus:ring-0" rows={t.title.length > 45 ? 2 : 1} maxLength={200}
-            value={t.title} aria-label="Título"
-            onChange={(e) => setT({ ...t, title: e.target.value })}
-            onBlur={() => { const v = t.title.trim(); if (v && v !== task.title) save({ title: v }); else setT({ ...t, title: task.title }); }} />
-      {t.delivery_id && !t.post && (
-        <Link href={`/entregas/${t.delivery_id}`} className="mb-5 flex items-center justify-between gap-3 rounded-xl border border-line bg-raised p-3 hover:border-mute/60">
-          <span className="text-sm"><b>Cronograma da entrega</b><span className="block text-xs text-mute">O card anda sozinho conforme o cliente responde</span></span>
-          <span className="shrink-0 text-sm font-semibold text-accent">Abrir →</span>
-        </Link>
-      )}
-      {t.post && (() => {
-        const p = t.post!, cv = coverOf(p), chip = APPROVAL_CHIP[p.approval];
-        return (
-          <Link href={`/entregas/${p.delivery_id}`} className="mb-5 flex items-center gap-3 rounded-xl border border-line bg-raised p-2.5 hover:border-mute/60">
-            <span className="h-14 w-11 shrink-0 overflow-hidden rounded-md bg-paper">{cv && <img src={thumb(cv, 160)} alt="" className="size-full object-cover" referrerPolicy="no-referrer" />}</span>
-            <span className="min-w-0 flex-1">
-              <span className={`chip ${chip.cls}`}>{chip.text}</span>
-              {p.approval === "ajuste" && p.approval_note && <span className="mt-1 block truncate text-sm">“{p.approval_note}”</span>}
-              <span className="mt-1 block text-xs text-mute">Post da entrega · a aprovação é do cliente</span>
-            </span>
-            <span className="shrink-0 text-sm font-semibold text-accent">Abrir na entrega →</span>
-          </Link>
-        );
-      })()}
-      <div className="grid gap-6 md:grid-cols-[minmax(0,1fr)_240px]">
-        <div className="min-w-0">
-          {(() => {
-            const subs = b.tasks.filter((x) => x.parent_id === t.id);
-            const parent = t.parent_id ? b.tasks.find((x) => x.id === t.parent_id) : null;
-            return <>
-              {parent && <Link href={`/demandas?d=${parent.id}`} className="mb-4 block text-sm font-semibold text-mute hover:text-ink">↳ Faz parte de <span className="text-ink">{parent.title}</span></Link>}
-              {subs.length > 0 && (
-                <div className="mb-5">
-                  <h3 className="text-sm font-extrabold">Etapas deste post</h3>
-                  <ul className="mt-2 grid gap-1.5">
-                    {subs.map((x) => {
-                      const col = b.columns.find((c) => c.id === x.column_id);
-                      const who = x.task_assignees.map((a) => memberName(b.members.find((m) => m.user_id === a.user_id))).join(", ");
-                      return (
-                        <li key={x.id}>
-                          <Link href={`/demandas?d=${x.id}`} className="flex items-center gap-2 rounded-lg border border-line px-3 py-2 text-sm hover:border-mute/60">
-                            <span className="size-2 shrink-0 rounded-full" style={{ background: col?.color }} />
-                            <span className={`min-w-0 flex-1 truncate font-semibold ${col?.role === "concluido" ? "text-mute line-through" : ""}`}>{x.title}</span>
-                            <span className="shrink-0 text-xs text-mute">{who || "sem responsável"}</span>
-                          </Link>
-                        </li>
-                      );
-                    })}
-                  </ul>
-                </div>
-              )}
-            </>;
-          })()}
-          <label className="label" htmlFor="desc">Descrição</label>
-          <textarea id="desc" className="field min-h-28" placeholder="Briefing, referências, links do Drive…" value={t.description || ""}
-            onChange={(e) => setT({ ...t, description: e.target.value })}
-            onBlur={() => { if ((t.description || "") !== (task.description || "")) save({ description: t.description?.trim() || null }); }} />
-          <Links text={t.description || ""} />
+    <div className="fixed inset-0 z-[60] flex items-end justify-center bg-black/60 sm:items-center sm:p-4" onClick={onClose} role="dialog" aria-modal="true" aria-label={t.title}>
+      <div className="flex h-[94dvh] w-full max-w-6xl flex-col overflow-hidden rounded-t-2xl border border-line bg-card shadow-2xl shadow-black/60 sm:h-[90dvh] sm:rounded-2xl" onClick={(e) => e.stopPropagation()}>
+        {/* Topo: caminho + ações */}
+        <header className="flex items-center gap-2 border-b border-line px-4 py-2.5 text-sm">
+          <nav className="flex min-w-0 flex-1 items-center gap-1.5 text-mute" aria-label="Caminho">
+            <span className="shrink-0">Demandas</span>
+            {client && <><span className="text-mute/50">/</span><span className="truncate">{client.name}</span></>}
+            {parent && <><span className="text-mute/50">/</span><Link href={`/demandas?d=${parent.id}`} className="truncate hover:text-ink">{parent.title}</Link></>}
+          </nav>
+          <span className="hidden text-xs text-mute sm:inline">Criada {relTime(t.created_at)}</span>
+          <DeleteButton label="Apagar" title="Apagar esta demanda?" detail="Some com checklist, comentários e histórico. Não dá para desfazer." onConfirm={remove} />
+          <button className="grid size-8 place-items-center rounded-lg text-mute hover:bg-paper hover:text-ink" onClick={onClose} aria-label="Fechar">✕</button>
+        </header>
 
-          <h3 className="mt-6 flex items-baseline justify-between text-sm font-extrabold">
-            Checklist {items.length > 0 && <span className="num text-xs font-semibold text-mute">{done}/{items.length}</span>}
-          </h3>
-          {items.length > 0 && (
-            <div className="mt-2 h-1 overflow-hidden rounded-full bg-paper"><div className="h-full bg-ok transition-all" style={{ width: `${(done / items.length) * 100}%` }} /></div>
-          )}
-          <ul className="mt-2 grid gap-1">
-            {items.map((it) => (
-              <li key={it.id} className="group flex items-start gap-2 rounded-lg px-1 py-1 hover:bg-paper">
-                <input type="checkbox" className="mt-0.5 size-4 shrink-0 accent-[var(--color-ok)]" checked={it.done} onChange={() => toggleItem(it)} aria-label={it.text} />
-                <span className={`min-w-0 flex-1 text-sm ${it.done ? "text-mute line-through" : ""}`}>{it.text}</span>
-                <button className="text-xs text-mute opacity-60 hover:text-bad group-hover:opacity-100" onClick={() => removeItem(it)} aria-label={`Apagar ${it.text}`}>✕</button>
-              </li>
-            ))}
-          </ul>
-          <form className="mt-2 flex gap-2" onSubmit={addItem}>
-            <input className="field py-2" placeholder="Adicionar item" value={newItem} onChange={(e) => setNewItem(e.target.value)} aria-label="Novo item da checklist" />
-            <button className="btn shrink-0" disabled={!newItem.trim()}>+</button>
-          </form>
-
-          <div className="mt-6 flex gap-4 border-b border-line text-sm font-semibold" role="tablist">
-            {(["comentarios", "historico"] as const).map((k) => (
-              <button key={k} role="tab" aria-selected={tab === k} onClick={() => setTab(k)}
-                className={`-mb-px border-b-2 pb-2 ${tab === k ? "border-accent text-ink" : "border-transparent text-mute hover:text-ink"}`}>
-                {k === "comentarios" ? `Comentários${comments.length ? ` ${comments.length}` : ""}` : "Histórico"}
+        <div className="grid min-h-0 flex-1 overflow-y-auto md:grid-cols-[minmax(0,1fr)_380px] md:overflow-hidden">
+          {/* Esquerda: a tarefa */}
+          <section className="min-w-0 px-5 py-5 md:overflow-y-auto md:px-10 md:py-7">
+            <div className="mb-3 flex items-center gap-2">
+              <button className="inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-extrabold uppercase tracking-wide text-white" style={{ background: col?.color || "#666" }} onClick={openMenu("status")}>
+                {col?.name || "Sem coluna"}
+                <svg viewBox="0 0 24 24" className="size-3" fill="none" stroke="currentColor" strokeWidth="3" aria-hidden><path d="m6 9 6 6 6-6" /></svg>
               </button>
-            ))}
-          </div>
-          {tab === "comentarios" ? (
-            <>
-              <ul className="mt-3 grid gap-3">
-                {comments.map((c) => (
-                  <li key={c.id} className="flex gap-2.5">
-                    <span className="grid size-7 shrink-0 place-items-center rounded-full bg-paper text-[11px] font-bold">{initials(name(c.user_id))}</span>
-                    <div className="min-w-0 flex-1">
-                      <p className="text-xs text-mute"><b className="text-ink">{name(c.user_id)}</b> · {relTime(c.created_at)}
-                        {c.user_id === b.me && <button className="ml-2 hover:text-bad" onClick={() => removeComment(c.id)}>apagar</button>}</p>
-                      <CommentText body={c.body} members={b.members} />
-                    </div>
-                  </li>
-                ))}
-                {comments.length === 0 && <li className="text-sm text-mute">Nenhum comentário. Quem está na demanda recebe aviso de cada comentário novo; use @ para chamar mais alguém.</li>}
-              </ul>
-              <MentionBox members={b.members} me={b.me} onSend={comment} />
-            </>
-          ) : (
-            <ul className="mt-3 grid gap-2 text-sm">
-              {events.map((e) => (
-                <li key={e.id} className="text-mute"><b className="text-ink">{e.user_id ? name(e.user_id) : "Automático"}</b> {EV[e.kind] || e.kind}{e.detail ? <> <b className="text-ink">{e.detail}</b></> : null} · {relTime(e.created_at)}</li>
-              ))}
-            </ul>
-          )}
-          <div className="mt-8 border-t border-line pt-4 md:hidden">
-            <DeleteButton label="Apagar demanda" title="Apagar esta demanda?" detail="Some com checklist, comentários e histórico. Não dá para desfazer." onConfirm={remove} />
-          </div>
-        </div>
+              {doneCol && col?.role !== "concluido" && (
+                <button className="grid size-7 place-items-center rounded-md border border-line text-mute hover:border-ok hover:text-ok" title={`Mover para ${doneCol.name}`} aria-label={`Mover para ${doneCol.name}`} onClick={() => save({ column_id: doneCol.id })}>
+                  <svg viewBox="0 0 24 24" className="size-4" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" aria-hidden><path d="m5 12 5 5L20 7" /></svg>
+                </button>
+              )}
+            </div>
+            <textarea className="w-full resize-none bg-transparent text-2xl font-extrabold leading-tight outline-none focus:ring-0 md:text-[28px]" rows={t.title.length > 40 ? 2 : 1} maxLength={200}
+              value={t.title} aria-label="Título"
+              onChange={(e) => setT({ ...t, title: e.target.value })}
+              onBlur={() => { const v = t.title.trim(); if (v && v !== task.title) save({ title: v }); else setT({ ...t, title: task.title }); }} />
 
-        {/* Lateral: propriedades */}
-        <aside className="order-first grid content-start gap-4 border-b border-line pb-5 md:order-none md:border-0 md:pb-0">
-          <div>
-            <label className="label" htmlFor="col">Coluna</label>
-            <select id="col" className="field" value={t.column_id} onChange={(e) => save({ column_id: e.target.value })}>
-              {b.columns.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
-            </select>
-          </div>
-          <div>
-            <label className="label" htmlFor="cli">Cliente</label>
-            <select id="cli" className="field" value={t.client_id || ""} onChange={(e) => save({ client_id: e.target.value || null })}>
-              <option value="">Sem cliente</option>
-              {b.clients.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
-            </select>
-          </div>
-          <fieldset>
-            <legend className="label">Responsáveis</legend>
-            <div className="flex flex-wrap gap-1.5">
-              {b.members.map((m) => {
-                const on = t.task_assignees.some((a) => a.user_id === m.user_id);
+            {/* Propriedades em linhas, como no ClickUp */}
+            <dl className="mt-4 grid gap-x-8 gap-y-0.5 sm:grid-cols-2">
+              <Prop icon="status" label="Status">
+                <button className={val} onClick={openMenu("status")}><span className="size-2.5 shrink-0 rounded-full" style={{ background: col?.color }} /><span className="truncate font-semibold">{col?.name}</span></button>
+              </Prop>
+              <Prop icon="who" label="Responsáveis">
+                <button className={val} onClick={openMenu("who")}>
+                  {who.length ? <>
+                    <span className="flex -space-x-1.5">{who.slice(0, 4).map((m) => <span key={m.user_id} className="grid size-6 place-items-center rounded-full border-2 border-card bg-gradient-to-br from-accent to-accent2 text-[10px] font-extrabold text-[#1a0d00]">{initials(memberName(m))}</span>)}</span>
+                    <span className="truncate">{who.length === 1 ? memberName(who[0]) : `${who.length} pessoas`}</span>
+                  </> : <span className="text-mute">Vazio</span>}
+                </button>
+              </Prop>
+              <Prop icon="due" label="Prazo">
+                <button className={`${val} ${late ? "text-bad" : ""}`} onClick={openMenu("due")}>
+                  {t.due_at ? <span className="num font-semibold">{fmtDate(t.due_at)}{t.due_has_time ? ` · ${due.time}` : ""}{late ? " · atrasada" : ""}</span> : <span className="text-mute">Vazio</span>}
+                </button>
+              </Prop>
+              <Prop icon="prio" label="Prioridade">
+                <button className={`${val} ${prio.cls} font-semibold`} onClick={openMenu("prio")}>
+                  <svg viewBox="0 0 24 24" className="size-4" fill={t.priority >= 2 ? "currentColor" : "none"} stroke="currentColor" strokeWidth="2" strokeLinejoin="round" aria-hidden><path d="M5 21V4h11l-1.5 4L16 12H7" /></svg>{prio.label}
+                </button>
+              </Prop>
+              <Prop icon="client" label="Cliente">
+                <button className={val} onClick={openMenu("client")}>{client ? <span className="truncate">{client.name}</span> : <span className="text-mute">Vazio</span>}</button>
+              </Prop>
+              {b.groups.map((g) => {
+                const ls = b.labels.filter((l) => l.group_id === g.id);
+                if (!ls.length) return null;
+                const on = ls.filter((l) => t.task_labels.some((x) => x.label_id === l.id));
                 return (
-                  <button key={m.user_id} onClick={() => toggleAssignee(m.user_id)} aria-pressed={on}
-                    className={`inline-flex items-center gap-1.5 rounded-full border py-1 pl-1 pr-2.5 text-xs font-semibold ${on ? "border-accent bg-accent/15" : "border-line text-mute hover:text-ink"}`}>
-                    <span className="grid size-5 place-items-center rounded-full bg-paper text-[9px] font-bold text-ink">{initials(memberName(m))}</span>
-                    {memberName(m)}
-                  </button>
+                  <Prop key={g.id} icon="tag" label={g.name}>
+                    <button className={`${val} flex-wrap`} onClick={openMenu(`g:${g.id}`)}>
+                      {on.length ? on.map((l) => <span key={l.id} className="rounded px-1.5 py-0.5 text-[11px] font-bold" style={{ background: l.color + "2e", color: l.color }}>{l.name}</span>) : <span className="text-mute">Vazio</span>}
+                    </button>
+                  </Prop>
                 );
               })}
-            </div>
-          </fieldset>
-          <fieldset>
-            <legend className="label">Prazo</legend>
-            <input type="date" className={`field ${isLate(t) && col?.role !== "concluido" ? "border-bad text-bad" : ""}`} value={due.date} aria-label="Data do prazo"
-              onChange={(e) => setDue(e.target.value, due.time, t.due_has_time)} />
-            {t.due_at && (
-              <div className="mt-2 flex items-center gap-2">
-                <label className="flex items-center gap-1.5 text-xs font-semibold text-mute">
-                  <input type="checkbox" className="accent-[var(--color-accent)]" checked={t.due_has_time}
-                    onChange={(e) => setDue(due.date, due.time || "09:00", e.target.checked)} /> Com horário
-                </label>
-                {t.due_has_time && <input type="time" className="field py-1.5" value={due.time} aria-label="Horário" onChange={(e) => setDue(due.date, e.target.value, true)} />}
-                <button className="ml-auto text-xs text-mute hover:text-bad" onClick={() => save({ due_at: null, due_has_time: false })}>Tirar</button>
-              </div>
+            </dl>
+            {err && <p className="mt-2 text-sm text-bad" role="alert">{err}</p>}
+
+            {t.delivery_id && !t.post && (
+              <Link href={`/entregas/${t.delivery_id}`} className="mt-6 flex items-center justify-between gap-3 rounded-xl border border-line bg-raised p-3 hover:border-mute/60">
+                <span className="text-sm"><b>Cronograma da entrega</b><span className="block text-xs text-mute">O card anda sozinho conforme o cliente responde</span></span>
+                <span className="shrink-0 text-sm font-semibold text-accent">Abrir →</span>
+              </Link>
             )}
-          </fieldset>
-          <fieldset>
-            <legend className="label">Prioridade</legend>
-            <div className="grid grid-cols-4 overflow-hidden rounded-lg border border-line">
-              {PRIORITIES.map((p) => (
-                <button key={p.v} onClick={() => save({ priority: p.v })} aria-pressed={t.priority === p.v}
-                  className={`py-1.5 text-xs font-semibold ${t.priority === p.v ? `bg-paper ${p.cls}` : "text-mute hover:text-ink"}`}>{p.label}</button>
-              ))}
-            </div>
-          </fieldset>
-          {b.groups.map((g) => {
-            const ls = b.labels.filter((l) => l.group_id === g.id);
-            if (!ls.length) return null;
-            return (
-              <fieldset key={g.id}>
-                <legend className="label">{g.name}{g.exclusive && <span className="font-normal"> · um só</span>}</legend>
-                <div className="flex flex-wrap gap-1.5">
-                  {ls.map((l) => {
-                    const on = t.task_labels.some((x) => x.label_id === l.id);
+            {t.post && (() => {
+              const p = t.post!, cv = coverOf(p), chip = APPROVAL_CHIP[p.approval];
+              return (
+                <Link href={`/entregas/${p.delivery_id}`} className="mt-6 flex items-center gap-3 rounded-xl border border-line bg-raised p-2.5 hover:border-mute/60">
+                  <span className="h-14 w-11 shrink-0 overflow-hidden rounded-md bg-paper">{cv && <img src={thumb(cv, 160)} alt="" className="size-full object-cover" referrerPolicy="no-referrer" />}</span>
+                  <span className="min-w-0 flex-1">
+                    <span className={`chip ${chip.cls}`}>{chip.text}</span>
+                    {p.approval === "ajuste" && p.approval_note && <span className="mt-1 block truncate text-sm">“{p.approval_note}”</span>}
+                    <span className="mt-1 block text-xs text-mute">Post da entrega · a aprovação é do cliente</span>
+                  </span>
+                  <span className="shrink-0 text-sm font-semibold text-accent">Abrir na entrega →</span>
+                </Link>
+              );
+            })()}
+
+            <h3 className="mb-2 mt-7 text-sm font-extrabold">Descrição</h3>
+            <textarea id="desc" className="min-h-24 w-full resize-y rounded-lg border border-transparent bg-transparent px-3 py-2 text-sm leading-relaxed outline-none transition hover:border-line focus:border-accent/60 focus:bg-raised" placeholder="Adicionar descrição: briefing, referências, links do Drive…" value={t.description || ""} aria-label="Descrição"
+              onChange={(e) => setT({ ...t, description: e.target.value })}
+              onBlur={() => { if ((t.description || "") !== (task.description || "")) save({ description: t.description?.trim() || null }); }} />
+            <Links text={t.description || ""} />
+
+            {subs.length > 0 && (
+              <section className="mt-7">
+                <h3 className="text-sm font-extrabold">Subtarefas <span className="num font-semibold text-mute">{subs.filter((x) => b.columns.find((c) => c.id === x.column_id)?.role === "concluido").length}/{subs.length}</span></h3>
+                <ul className="mt-2 overflow-hidden rounded-lg border border-line">
+                  {subs.map((x) => {
+                    const c = b.columns.find((cc) => cc.id === x.column_id);
+                    const w = x.task_assignees.map((a) => b.members.find((m) => m.user_id === a.user_id)).filter(Boolean) as typeof b.members;
                     return (
-                      <button key={l.id} onClick={() => toggleLabel(l.id)} aria-pressed={on}
-                        className="rounded-md border px-2 py-1 text-xs font-bold"
-                        style={on ? { background: l.color + "2e", color: l.color, borderColor: l.color } : { borderColor: "var(--color-line)", color: "var(--color-mute)" }}>
-                        {l.name}
-                      </button>
+                      <li key={x.id} className="border-b border-line last:border-0">
+                        <Link href={`/demandas?d=${x.id}`} className="flex items-center gap-3 px-3 py-2 text-sm hover:bg-white/5">
+                          <span className="size-2.5 shrink-0 rounded-full" style={{ background: c?.color }} />
+                          <span className={`min-w-0 flex-1 truncate font-semibold ${c?.role === "concluido" ? "text-mute line-through" : ""}`}>{x.title}</span>
+                          <span className="hidden shrink-0 text-xs text-mute sm:inline">{c?.name}</span>
+                          <span className="flex shrink-0 -space-x-1.5">{w.length ? w.slice(0, 3).map((m) => <span key={m.user_id} title={memberName(m)} className="grid size-6 place-items-center rounded-full border-2 border-card bg-gradient-to-br from-accent to-accent2 text-[10px] font-extrabold text-[#1a0d00]">{initials(memberName(m))}</span>) : <span className="text-xs text-mute">—</span>}</span>
+                          {x.due_at && <span className="num w-12 shrink-0 text-right text-xs text-mute">{fmtDate(x.due_at)}</span>}
+                        </Link>
+                      </li>
                     );
                   })}
-                </div>
-              </fieldset>
-            );
-          })}
-          {err && <p className="text-sm text-bad" role="alert">{err}</p>}
-          <div className="hidden border-t border-line pt-4 md:block">
-            <DeleteButton label="Apagar demanda" title="Apagar esta demanda?" detail="Some com checklist, comentários e histórico. Não dá para desfazer." onConfirm={remove} />
-          </div>
-        </aside>
+                </ul>
+              </section>
+            )}
+
+            <section className="mt-7">
+              <h3 className="flex items-center gap-2 text-sm font-extrabold">Checklist {items.length > 0 && <span className="num text-xs font-semibold text-mute">{done}/{items.length}</span>}</h3>
+              {items.length > 0 && <div className="mt-2 h-1 overflow-hidden rounded-full bg-paper"><div className="h-full bg-ok transition-all" style={{ width: `${(done / items.length) * 100}%` }} /></div>}
+              <ul className="mt-2 grid">
+                {items.map((it) => (
+                  <li key={it.id} className="group flex items-center gap-2.5 rounded-md px-2 py-1.5 hover:bg-white/5">
+                    <input type="checkbox" className="size-4 shrink-0" checked={it.done} onChange={() => toggleItem(it)} aria-label={it.text} />
+                    <span className={`min-w-0 flex-1 text-sm ${it.done ? "text-mute line-through" : ""}`}>{it.text}</span>
+                    <button className="text-xs text-mute opacity-0 hover:text-bad group-hover:opacity-100 focus:opacity-100" onClick={() => removeItem(it)} aria-label={`Apagar ${it.text}`}>✕</button>
+                  </li>
+                ))}
+              </ul>
+              <form className="mt-1 flex items-center gap-2.5 px-2" onSubmit={addItem}>
+                <span className="grid size-4 shrink-0 place-items-center text-mute">+</span>
+                <input className="min-w-0 flex-1 bg-transparent py-1.5 text-sm outline-none placeholder:text-mute" placeholder="Adicionar item (Enter)" value={newItem} onChange={(e) => setNewItem(e.target.value)} aria-label="Novo item da checklist" />
+              </form>
+            </section>
+          </section>
+
+          {/* Direita: atividade */}
+          <aside className="flex min-h-[420px] min-w-0 flex-col border-t border-line bg-[#171411] md:min-h-0 md:border-l md:border-t-0">
+            <div className="flex items-center justify-between gap-2 border-b border-line px-4 py-3">
+              <h3 className="text-sm font-extrabold">Atividade</h3>
+              <div className="flex rounded-lg border border-line p-0.5 text-xs font-semibold">
+                {(["tudo", "comentarios"] as const).map((k) => (
+                  <button key={k} onClick={() => setFeed(k)} aria-pressed={feed === k} className={`rounded-md px-2 py-1 ${feed === k ? "bg-paper text-ink" : "text-mute hover:text-ink"}`}>
+                    {k === "tudo" ? "Tudo" : `Comentários${comments.length ? ` ${comments.length}` : ""}`}
+                  </button>
+                ))}
+              </div>
+            </div>
+            <ul className="flex-1 space-y-3 overflow-y-auto px-4 py-4">
+              {activity.map((a) => a.k === "e" ? (
+                <li key={a.id} className="flex gap-2 text-xs text-mute">
+                  <span className="mt-1.5 size-1.5 shrink-0 rounded-full bg-mute/50" />
+                  <span className="min-w-0 flex-1"><b className="font-semibold text-ink/80">{a.e.user_id ? name(a.e.user_id) : "Automático"}</b> {EV[a.e.kind] || a.e.kind}{a.e.detail ? <> <b className="font-semibold text-ink/80">{a.e.detail}</b></> : null}</span>
+                  <span className="shrink-0">{relTime(a.e.created_at)}</span>
+                </li>
+              ) : (
+                <li key={a.id} className="rounded-xl border border-line bg-card p-3">
+                  <p className="flex items-center gap-2 text-xs text-mute">
+                    <span className="grid size-6 shrink-0 place-items-center rounded-full bg-gradient-to-br from-accent to-accent2 text-[10px] font-extrabold text-[#1a0d00]">{initials(name(a.c.user_id))}</span>
+                    <b className="text-ink">{name(a.c.user_id)}</b> · {relTime(a.c.created_at)}
+                    {a.c.user_id === b.me && <button className="ml-auto hover:text-bad" onClick={() => removeComment(a.c.id)}>apagar</button>}
+                  </p>
+                  <div className="mt-1.5 text-sm"><CommentText body={a.c.body} members={b.members} /></div>
+                </li>
+              ))}
+              {activity.length === 0 && <li className="text-sm text-mute">Nenhum comentário ainda. Quem está na demanda recebe aviso de cada comentário novo; use @ para chamar mais alguém.</li>}
+            </ul>
+            <div className="border-t border-line px-4 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-1">
+              <MentionBox members={b.members} me={b.me} onSend={comment} />
+            </div>
+          </aside>
+        </div>
       </div>
-    </Sheet>
+
+      {menu && (
+        <>
+          <div className="fixed inset-0 z-[70]" onClick={(e) => { e.stopPropagation(); setMenu(null); }} />
+          <div className={`fixed z-[71] ${menu.kind === "due" ? "w-72" : "w-64"} rounded-xl border border-line bg-card p-1.5 shadow-2xl shadow-black/70`} style={{ left: Math.min(menu.x, window.innerWidth - 296), top: Math.max(8, Math.min(menu.y, window.innerHeight - (menu.kind === "due" ? 520 : 320))) }} onClick={(e) => e.stopPropagation()}>
+            <div className={`grid gap-0.5 ${menu.kind === "due" ? "" : "max-h-72 overflow-y-auto"}`}>
+              {menu.kind === "status" && b.columns.map((c) => (
+                <button key={c.id} className="flex items-center gap-2 rounded-lg px-2 py-1.5 text-left text-sm font-semibold hover:bg-paper" onClick={() => { save({ column_id: c.id }); setMenu(null); }}>
+                  <span className="size-2.5 shrink-0 rounded-full" style={{ background: c.color }} />{c.name}{c.id === t.column_id && check}
+                </button>
+              ))}
+              {menu.kind === "who" && b.members.map((m) => (
+                <button key={m.user_id} className="flex items-center gap-2 rounded-lg px-2 py-1.5 text-left text-sm hover:bg-paper" onClick={() => toggleAssignee(m.user_id)}>
+                  <span className="grid size-6 shrink-0 place-items-center rounded-full bg-gradient-to-br from-accent to-accent2 text-[10px] font-extrabold text-[#1a0d00]">{initials(memberName(m))}</span>
+                  <span className="min-w-0 flex-1 truncate">{memberName(m)}{m.user_id === b.me ? " (você)" : ""}</span>
+                  {t.task_assignees.some((a) => a.user_id === m.user_id) && check}
+                </button>
+              ))}
+              {menu.kind === "due" && <>
+                {[["Hoje", dayIso(0)], ["Amanhã", dayIso(1)], ["Próxima segunda", monday], ["Daqui a 1 semana", dayIso(7)]].map(([l, v]) => (
+                  <button key={l} className="rounded-lg px-2 py-1.5 text-left text-sm hover:bg-paper" onClick={() => { setDue(v, due.time, t.due_has_time); setMenu(null); }}>{l}</button>
+                ))}
+                <div className="mt-1 border-t border-line px-1 pt-2"><Calendar key={due.date} value={due.date} onPick={(v) => setDue(v, due.time, t.due_has_time)} /></div>
+                {t.due_at && (
+                  <div className="mt-1 flex items-center gap-2 px-1">
+                    <label className="flex items-center gap-1.5 text-xs font-semibold text-mute">
+                      <input type="checkbox" checked={t.due_has_time} onChange={(e) => setDue(due.date, due.time || "09:00", e.target.checked)} /> Com horário
+                    </label>
+                    {t.due_has_time && <TimeInput className="ml-auto h-8 w-24 py-1 text-sm" value={due.time} aria-label="Horário" onChange={(v) => setDue(due.date, v, true)} />}
+                  </div>
+                )}
+                {t.due_at && <button className="mt-1 rounded-lg px-2 py-1.5 text-left text-sm text-bad hover:bg-bad/10" onClick={() => { save({ due_at: null, due_has_time: false }); setMenu(null); }}>Tirar prazo</button>}
+              </>}
+              {menu.kind === "prio" && [...PRIORITIES].reverse().map((p) => (
+                <button key={p.v} className={`flex items-center gap-2 rounded-lg px-2 py-1.5 text-left text-sm font-semibold hover:bg-paper ${p.cls}`} onClick={() => { save({ priority: p.v }); setMenu(null); }}>
+                  <svg viewBox="0 0 24 24" className="size-4" fill="currentColor" aria-hidden><path d="M5 21V4h11l-1.5 4L16 12H7v9z" /></svg>{p.label}{t.priority === p.v && check}
+                </button>
+              ))}
+              {menu.kind === "client" && [{ id: "", name: "Sem cliente" }, ...b.clients].map((c) => (
+                <button key={c.id || "none"} className="flex items-center gap-2 rounded-lg px-2 py-1.5 text-left text-sm hover:bg-paper" onClick={() => { save({ client_id: c.id || null }); setMenu(null); }}>
+                  <span className={`min-w-0 flex-1 truncate ${c.id ? "" : "text-mute"}`}>{c.name}</span>{(t.client_id || "") === c.id && check}
+                </button>
+              ))}
+              {menu.kind.startsWith("g:") && (() => {
+                const g = b.groups.find((x) => x.id === menu.kind.slice(2));
+                return <>
+                  {g?.exclusive && <p className="px-2 pb-1 pt-0.5 text-[11px] font-semibold text-mute">Escolha um só</p>}
+                  {b.labels.filter((l) => l.group_id === g?.id).map((l) => (
+                    <button key={l.id} className="flex items-center gap-2 rounded-lg px-2 py-1.5 text-left text-sm hover:bg-paper" onClick={() => { toggleLabel(l.id); if (g?.exclusive) setMenu(null); }}>
+                      <span className="rounded px-1.5 py-0.5 text-xs font-bold" style={{ background: l.color + "2e", color: l.color }}>{l.name}</span>
+                      {t.task_labels.some((x) => x.label_id === l.id) && check}
+                    </button>
+                  ))}
+                </>;
+              })()}
+            </div>
+          </div>
+        </>
+      )}
+    </div>
+  );
+}
+
+const ICONS: Record<string, React.ReactNode> = {
+  status: <><circle cx="12" cy="12" r="9" /><path d="M12 7v5l3 2" /></>,
+  who: <><circle cx="12" cy="8" r="4" /><path d="M4 21a8 8 0 0 1 16 0" /></>,
+  due: <><rect x="3" y="5" width="18" height="16" rx="2" /><path d="M16 3v4M8 3v4M3 10h18" /></>,
+  prio: <path d="M5 21V4h11l-1.5 4L16 12H7" />,
+  client: <><path d="M3 21h18M5 21V7l7-4 7 4v14" /><path d="M9 21v-6h6v6" /></>,
+  tag: <><path d="M20.6 13.4 13.4 20.6a2 2 0 0 1-2.8 0L3 13V3h10l7.6 7.6a2 2 0 0 1 0 2.8z" /><circle cx="7.5" cy="7.5" r="1.5" /></>,
+};
+
+/** Uma linha de propriedade: ícone + nome à esquerda, valor clicável à direita. */
+function Prop({ icon, label, children }: { icon: string; label: string; children: React.ReactNode }) {
+  return (
+    <div className="flex min-w-0 items-center gap-2">
+      <dt className="flex w-32 shrink-0 items-center gap-2 text-sm text-mute">
+        <svg viewBox="0 0 24 24" className="size-4 shrink-0" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden>{ICONS[icon]}</svg>
+        <span className="truncate">{label}</span>
+      </dt>
+      <dd className="flex min-w-0 flex-1">{children}</dd>
+    </div>
   );
 }
 

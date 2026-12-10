@@ -1,5 +1,6 @@
 "use client";
 import { useEffect, useMemo, useState } from "react";
+import { DateInput, TimeInput } from "@/components/DateInput";
 import Sheet from "@/components/Sheet";
 import { supabase } from "@/lib/supabase";
 import { fmtDate, toIso } from "@/lib/dates";
@@ -156,8 +157,8 @@ export default function NewTaskSheet({ b, clientId, deliveryId, onClose, onCreat
             <Opt on={due === todayKey()} onClick={() => setDue(todayKey())}>Hoje</Opt>
             <Opt on={due === addDaysKey(todayKey(), 1)} onClick={() => setDue(addDaysKey(todayKey(), 1))}>Amanhã</Opt>
             <div className="flex items-center gap-2 px-2 pb-2 pt-1">
-              <input type="date" className="field py-2" value={due} onChange={(e) => setDue(e.target.value)} aria-label="Outra data" />
-              <input type="time" className="field w-28 py-2" value={time} onChange={(e) => setTime(e.target.value)} aria-label="Horário (opcional)" />
+              <DateInput className="py-2" value={due} onChange={setDue} aria-label="Outra data" placeholder="Outra data" />
+              <TimeInput className="w-28 shrink-0 py-2" value={time} onChange={setTime} aria-label="Horário (opcional)" placeholder="Horário" />
             </div>
             {due && <Opt onClick={() => { setDue(""); setTime(""); }}><span className="text-mute">Sem prazo</span></Opt>}
           </div>

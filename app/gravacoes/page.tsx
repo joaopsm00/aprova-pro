@@ -1,5 +1,6 @@
 "use client";
 import Link from "next/link";
+import { DateInput, TimeInput } from "@/components/DateInput";
 import { useEffect, useMemo, useState } from "react";
 import Shell from "@/components/Shell";
 import { supabase } from "@/lib/supabase";
@@ -146,10 +147,10 @@ function Agenda() {
             {members.map((m) => <option key={m.user_id} value={m.user_id}>{memberName(m)}</option>)}
           </select>
           <label className="label mt-3" htmlFor="gd">Dia</label>
-          <input id="gd" type="date" className="field" min={today} value={day} onChange={(e) => setDay(e.target.value)} />
+          <DateInput id="gd" min={today} value={day} onChange={setDay} clearable={false} />
           <div className="mt-3 grid grid-cols-2 gap-3">
-            <label className="text-sm font-semibold">Das<input type="time" className="field mt-1 font-normal" value={from} onChange={(e) => setFrom(e.target.value)} /></label>
-            <label className="text-sm font-semibold">Até<input type="time" className="field mt-1 font-normal" value={to} onChange={(e) => setTo(e.target.value)} /></label>
+            <div className="text-sm font-semibold">Das<TimeInput className="mt-1 font-normal" aria-label="Das" value={from} onChange={setFrom} /></div>
+            <div className="text-sm font-semibold">Até<TimeInput className="mt-1 font-normal" aria-label="Até" value={to} onChange={setTo} /></div>
           </div>
           <label className="label mt-3" htmlFor="gp">Local (opcional)</label>
           <input id="gp" className="field" placeholder="Estúdio, no cliente…" value={place} onChange={(e) => setPlace(e.target.value)} />

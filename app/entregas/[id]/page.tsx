@@ -1,5 +1,6 @@
 "use client";
 import Link from "next/link";
+import { DateInput, TimeInput } from "@/components/DateInput";
 import { useParams, useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
 import Shell, { eventText } from "@/components/Shell";
@@ -594,8 +595,8 @@ function PostRow({ p, handle, limit, publishing, phase, onPatch, onDelete, onSwa
         )}
         <div className="mt-2 grid gap-2 sm:grid-cols-[minmax(0,1fr)_150px_110px]">
           <input aria-label="Tema" className="field" placeholder="Tema interno (não vai no post)" value={p.title || ""} onChange={(e) => onPatch(p.id, { title: e.target.value })} />
-          <input aria-label="Data" type="date" className="field" value={date} onChange={(e) => onPatch(p.id, { scheduled_at: toIso(e.target.value, time), ...(e.target.value ? {} : { auto_publish: false }) })} />
-          <input aria-label="Horário" type="time" className="field" value={time} disabled={!date} onChange={(e) => onPatch(p.id, { scheduled_at: toIso(date, e.target.value) })} />
+          <DateInput aria-label="Data" value={date} onChange={(v) => onPatch(p.id, { scheduled_at: toIso(v, time), ...(v ? {} : { auto_publish: false }) })} />
+          <TimeInput aria-label="Horário" value={time} disabled={!date} onChange={(v) => onPatch(p.id, { scheduled_at: toIso(date, v) })} />
         </div>
         {!!parts.length && (
           <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs">

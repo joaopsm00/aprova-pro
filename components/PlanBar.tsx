@@ -1,5 +1,6 @@
 "use client";
 import { useEffect, useState } from "react";
+import { DateInput, TimeInput } from "@/components/DateInput";
 import { supabase, type Delivery, type Post } from "@/lib/supabase";
 import { KIND_LABEL } from "@/lib/drive";
 import { WEEKDAYS, ddmm, dayKey, fmtDate, localParts, toIso, weekdayOf } from "@/lib/dates";
@@ -192,12 +193,12 @@ function PlanFix({ p, pos, total, hasNext, onClose, onSaved }: { p: Post; pos: n
             <input className="field font-normal" value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Tema do post" />
           </label>
           <div className="grid grid-cols-2 gap-3">
-            <label className="grid gap-1 text-sm font-semibold">Data
-              <input type="date" className="field font-normal" value={date} onChange={(e) => setDate(e.target.value)} />
-            </label>
-            <label className="grid gap-1 text-sm font-semibold">Horário
-              <input type="time" className="field font-normal" value={time} disabled={!date} onChange={(e) => setTime(e.target.value)} />
-            </label>
+            <div className="grid gap-1 text-sm font-semibold">Data
+              <DateInput className="font-normal" aria-label="Data" value={date} onChange={setDate} />
+            </div>
+            <div className="grid gap-1 text-sm font-semibold">Horário
+              <TimeInput className="font-normal" aria-label="Horário" value={time} disabled={!date} onChange={setTime} />
+            </div>
           </div>
           <label className="grid gap-1 text-sm font-semibold">Legenda
             <textarea className="field min-h-[140px] font-normal" value={caption} onChange={(e) => setCaption(e.target.value)} />

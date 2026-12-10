@@ -4,6 +4,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import Shell from "@/components/Shell";
 import Avatar from "@/components/Avatar";
 import TaskDetail from "@/components/TaskDetail";
+import { Calendar } from "@/components/DateInput";
 import TaskSettings from "@/components/TaskSettings";
 import TaskCalendar, { type CalPost } from "@/components/TaskCalendar";
 import { supabase, getMe } from "@/lib/supabase";
@@ -444,7 +445,7 @@ function Card({ t, b, onOpen, handle, onMove, dragging, done, onPatch, onWho }: 
       {pop && (
         <>
           <div className="fixed inset-0 z-[60]" onClick={(e) => { e.stopPropagation(); setPop(null); }} />
-          <div className="fixed z-[61] w-60 rounded-xl border border-line bg-card p-1.5 shadow-2xl shadow-black/70" style={{ left: pop.x, top: Math.min(pop.y, window.innerHeight - 280) }} onClick={(e) => e.stopPropagation()}>
+          <div className={`fixed z-[61] ${pop.kind === "due" ? "w-72" : "w-60"} rounded-xl border border-line bg-card p-1.5 shadow-2xl shadow-black/70`} style={{ left: Math.min(pop.x, window.innerWidth - 296), top: Math.max(8, Math.min(pop.y, window.innerHeight - (pop.kind === "due" ? 470 : 280))) }} onClick={(e) => e.stopPropagation()}>
             {pop.kind === "who" && (
               <div className="grid max-h-64 gap-0.5 overflow-y-auto">
                 <p className="px-2 pb-1 pt-1 text-[11px] font-bold uppercase tracking-wide text-mute">Responsáveis</p>
@@ -471,7 +472,7 @@ function Card({ t, b, onOpen, handle, onMove, dragging, done, onPatch, onWho }: 
                   {[["Hoje", iso(0)], ["Amanhã", iso(1)], ["Próxima segunda", mon], ["Daqui a 1 semana", iso(7)]].map(([l, v]) => (
                     <button key={l} className="rounded-lg px-2 py-1.5 text-left text-sm hover:bg-paper" onClick={() => set(v)}>{l}</button>
                   ))}
-                  <input type="date" className="field mt-1 h-9 py-1 text-sm" defaultValue={d.date || ""} onChange={(e) => e.target.value && set(e.target.value)} aria-label="Escolher data" />
+                  <div className="mt-1 border-t border-line px-1 pt-2"><Calendar value={d.date} onPick={(v) => set(v)} /></div>
                   {t.due_at && <button className="mt-0.5 rounded-lg px-2 py-1.5 text-left text-sm text-bad hover:bg-bad/10" onClick={() => set(null)}>Tirar prazo</button>}
                 </div>
               );
