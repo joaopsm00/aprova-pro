@@ -413,8 +413,8 @@ function Editor() {
         <p className="mt-2 text-sm text-mute">
           {planCard && <>Em Demandas: <Link className="font-semibold text-ink underline" href={`/demandas?d=${planCard.id}`}>card da entrega</Link>, com as tarefas de cada post dentro. </>}
           {postCards.length > 0
-            ? <><b className="text-ink">{postCards.length} de {posts.length} posts</b> já viraram tarefas (reels: gravação única do mês e depois edição; artes: criar) · <Link className="font-semibold text-ink underline" href="/demandas">ver no quadro</Link></>
-            : posts.length > 0 && planOpen ? <>Quando o cliente aprovar o cronograma, os reels entram numa demanda única de Gravação, com checklist; cada reels marcado como gravado vai para Edição. Artes vão para Design.</> : null}
+            ? <><b className="text-ink">{postCards.length} de {posts.length} posts</b> já viraram tarefas (reels: gravação e edição do mês em checklist; artes: criar) · <Link className="font-semibold text-ink underline" href="/demandas">ver no quadro</Link></>
+            : posts.length > 0 && planOpen ? <>Quando o cliente aprovar o cronograma, os reels entram numa demanda única de Gravação e depois numa de Edição, cada uma com checklist; editado, o reels vira demanda própria em Revisão interna. Artes vão para Design.</> : null}
         </p>
         {(planOpen || !posts.length) && (
           <ImportCronograma deliveryId={id} clientId={c.id} title={d.title} posts={posts} beforeApply={flush} onDone={reloadPosts} />
