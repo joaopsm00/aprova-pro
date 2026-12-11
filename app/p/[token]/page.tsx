@@ -9,10 +9,11 @@ import { supabase, type Client, type Delivery, type Kind, type Media, type Post 
 import type { ProfileSim } from "@/lib/simulador";
 import { KIND_LABEL, coverOf, folderUrl, thumb, viewUrl } from "@/lib/drive";
 import { WEEKDAYS, addDays, dayKey, ddmm, fmtTime, mondayOf, weekdayOf } from "@/lib/dates";
+import { byDay, rangeLabel, waLink, type Slot } from "@/lib/gravacao";
 
-type P = { id: string; kind: Kind; number: number; title: string | null; caption: string | null; scheduled_at: string | null; video_id: string | null; cover_id: string | null; media: Media[]; folder_id: string | null; approval: "pendente" | "aprovado" | "ajuste"; approval_note: string | null };
+type P = { id: string; kind: Kind; number: number; title: string | null; caption: string | null; scheduled_at: string | null; video_id: string | null; cover_id: string | null; media: Media[]; folder_id: string | null; approval: "pendente" | "aprovado" | "ajuste"; approval_note: string | null; plan_approval: "pendente" | "aprovado" | "ajuste"; plan_note: string | null; script?: string | null };
 type Data = {
-  delivery: { title: string; status: string; reminders: string; approved_at: string | null; approved_by: string | null };
+  delivery: { title: string; status: string; reminders: string; approved_at: string | null; approved_by: string | null; plan_status: string; plan_approved_at: string | null; plan_approved_by: string | null };
   client: { name: string; handle: string | null; color: string; avatar_url: string | null };
   agency: { name: string; logo_url: string | null; accent: string };
   posts: P[];
@@ -53,10 +54,11 @@ export default function Presentation() {
     })();
   }, []);
   useEffect(() => {
-    if (!data || team || !name || data.delivery.status === "rascunho") return;
+    if (!data || team || !name || (data.delivery.status === "rascunho" && !(data.delivery.plan_status === "enviado" || data.delivery.plan_status === "aprovado"))) return;
     supabase.rpc("log_view", { token, who: name });
   }, [data?.delivery.title, name, team]); // eslint-disable-line react-hooks/exhaustive-deps
   const saveName = (n: string) => { try { localStorage.setItem("aprova-nome", n); } catch {} setName(n); };
+  const planMode = data?.delivery.status === "rascunho" && (data?.delivery.plan_status === "enviado" || data?.delivery.plan_status === "aprovado");
   const canReview = data?.delivery.status !== "rascunho";
   const review = async (p: P, decision: "aprovado" | "ajuste" | "pendente", note?: string) => {
     const { error } = await supabase.rpc("review_post", { token, post: p.id, decision, note: note || null, who: name || null });
@@ -112,8 +114,8 @@ export default function Presentation() {
           </div>
 
           <div className="viewfinder viewfinder-in mt-10 px-6 py-8 sm:mt-14 sm:px-10 sm:py-12" style={{ ["--vf-size" as string]: "28px", ["--vf-width" as string]: "3px" }}>
-            {data.delivery.status === "rascunho" && <span className="chip mb-4 bg-warn/15 text-warn">Rascunho · só a equipe vê</span>}
-            <p className="text-sm font-semibold text-accent">Planejamento de conteúdo</p>
+            {data.delivery.status === "rascunho" && !planMode && <span className="chip mb-4 bg-warn/15 text-warn">Rascunho · só a equipe vê</span>}
+            <p className="text-sm font-semibold text-accent">{planMode ? "Cronograma para aprovação" : "Planejamento de conteúdo"}</p>
             <h1 className="title-wide mt-2 text-[clamp(36px,7vw,76px)]">{data.client.name}</h1>
             <p className="mt-4 flex flex-wrap items-center gap-x-3 text-[clamp(16px,2vw,22px)] text-mute">
               <span>{month}{year && <span className="num"> · {year}</span>}</span>
@@ -123,6 +125,11 @@ export default function Presentation() {
         </div>
       </header>
 
+      {planMode ? (
+        <main className="mx-auto max-w-3xl px-4 py-8 sm:px-8 sm:py-12">
+          <PlanReview data={data} token={token} who={name || ""} readOnly={team} onDone={load} />
+        </main>
+      ) : (<>
       {/* Abas */}
       <nav className="sticky top-0 z-30 border-b border-line bg-[#0f0d0c]/85 backdrop-blur-md">
         <div className="mx-auto flex h-13 max-w-6xl items-center gap-6 overflow-x-auto px-5 [scrollbar-width:none] sm:px-8">
@@ -148,6 +155,7 @@ export default function Presentation() {
               deliveries={sim.deliveries.map((d) => ({ ...d, client_id: "" }) as Delivery)} />}
       </main>
 
+      </>)}
       {/* Lembretes */}
       {data.delivery.reminders && (
         <section className="mx-auto max-w-6xl px-4 pb-8 sm:px-8">
@@ -164,8 +172,8 @@ export default function Presentation() {
         </section>
       )}
 
-      {canReview && <ApprovalBar data={data} token={token} onDone={load} who={name || ""} />}
-      {!team && name === "" && data.delivery.status !== "rascunho" && <NameGate client={data.client.name} agency={data.agency} onSave={saveName} />}
+      {canReview && !planMode && <ApprovalBar data={data} token={token} onDone={load} who={name || ""} />}
+      {!team && name === "" && (data.delivery.status !== "rascunho" || planMode) && <NameGate client={data.client.name} agency={data.agency} onSave={saveName} />}
       {open && <Viewer p={open} posts={data.posts} onClose={() => setOpen(null)} onGo={setOpen} canReview={canReview} onReview={review} />}
     </div>
   );
@@ -513,5 +521,302 @@ function NameGate({ client, agency, onSave }: { client: string; agency: { name: 
         <button className="btn-pri mt-4 min-h-11 w-full" disabled={!v.trim()}>Ver o planejamento</button>
       </form>
     </div>
+  );
+}
+
+/* ---------- Cronograma para aprovação: só texto, item por item ---------- */
+function PlanReview({ data, token, who, readOnly, onDone }: { data: Data; token: string; who: string; readOnly: boolean; onDone: () => Promise<void> }) {
+  const posts = [...data.posts].sort((a, b) => (a.scheduled_at || "9").localeCompare(b.scheduled_at || "9") || a.number - b.number);
+  const ok = posts.filter((p) => p.plan_approval === "aprovado").length;
+  const adj = posts.filter((p) => p.plan_approval === "ajuste").length;
+  const pend = posts.length - ok - adj;
+  const done = data.delivery.plan_status === "aprovado";
+  const [confirm, setConfirm] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState("");
+  // abre "próximos passos" quando o cliente termina de aprovar (não ao reabrir o link já aprovado)
+  const [next, setNext] = useState(false);
+  const wasDone = useRef(done);
+  useEffect(() => {
+    if (done && !wasDone.current && !readOnly) setNext(true);
+    wasDone.current = done;
+  }, [done, readOnly]);
+  const all = async () => {
+    setBusy(true); setErr("");
+    const { error } = await supabase.rpc("approve_plan", { token, who: who || null });
+    setBusy(false); setConfirm(false);
+    if (error) setErr("Não foi possível enviar. Recarregue a página e tente de novo."); else await onDone();
+  };
+  const weeks = useMemo(() => {
+    const m = new Map<string, P[]>();
+    posts.forEach((p) => { const k = p.scheduled_at ? mondayOf(dayKey(p.scheduled_at)) : "sem"; m.set(k, [...(m.get(k) || []), p]); });
+    return [...m.entries()];
+  }, [posts]);
+
+  return (
+    <>
+      {done ? (
+        <div className="card mb-8 border-ok/40 p-5">
+          <p className="text-lg font-bold text-ok">Cronograma aprovado ✓</p>
+          <p className="mt-1 text-sm text-mute">{data.agency.name} já começou a produção. Quando o conteúdo estiver pronto, você recebe o link para a aprovação final.</p>
+          <button className="btn mt-3" onClick={() => setNext(true)}>{posts.some((p) => p.kind === "reels") ? "Agendar gravação e ver próximos passos" : "Ver os próximos passos"}</button>
+        </div>
+      ) : (
+        <div className="mb-8">
+          <p className="text-[15px] leading-relaxed text-ink/90">Confira o planejamento do mês antes da produção. Aprove cada conteúdo ou peça ajuste dizendo o que mudar. <span className="text-mute">Ainda não há vídeos nem artes: isso vem depois.</span></p>
+          <p className="num mt-3 text-sm"><b className="text-ok">{ok} aprovados</b> · <b className={adj ? "text-warn" : "text-mute"}>{adj} com ajuste</b> · <span className="text-mute">{pend} para ver</span></p>
+        </div>
+      )}
+      {readOnly && <p className="mb-6 rounded-lg border border-line p-3 text-sm text-mute">Você está vendo como a equipe. O cliente vê esta mesma tela, com os botões Aprovar e Pedir ajuste ativos em cada conteúdo.</p>}
+      <nav aria-label="Conteúdos do mês" className="card mb-10 p-4">
+        <p className="text-[11px] font-bold uppercase tracking-[0.08em] text-mute">Neste cronograma</p>
+        <ol className="mt-2 grid gap-1 sm:grid-cols-2">
+          {posts.map((p) => (
+            <li key={p.id}>
+              <a href={`#plano-${p.id}`} className="flex items-center gap-2 rounded-md px-2 py-1.5 text-sm hover:bg-paper">
+                <span className={`size-2 shrink-0 rounded-full ${p.plan_approval === "aprovado" ? "bg-ok" : p.plan_approval === "ajuste" ? "bg-warn" : "border border-mute"}`} />
+                <span className="shrink-0 text-xs font-bold text-mute">{KIND_LABEL[p.kind]} {p.number}</span>
+                <span className="truncate">{p.title || ""}</span>
+              </a>
+            </li>
+          ))}
+        </ol>
+      </nav>
+      <div className="grid gap-10">
+        {weeks.map(([w, ps], i) => (
+          <section key={w}>
+            <h3 className="flex flex-wrap items-baseline justify-between gap-2 border-b border-line pb-2.5 text-[17px] font-extrabold tracking-tight">
+              <span className="flex items-center gap-2"><span className="size-1.5 rounded-full bg-accent" />{w === "sem" ? "Sem data definida" : `Semana ${i + 1}`}</span>
+              {w !== "sem" && <span className="num text-xs font-semibold text-mute">{ddmm(w)} a {ddmm(addDays(w, 6))}</span>}
+            </h3>
+            <div className="mt-4 grid gap-5">
+              {ps.map((p) => <PlanItem key={p.id} p={p} token={token} who={who} readOnly={readOnly} onDone={onDone} />)}
+            </div>
+          </section>
+        ))}
+      </div>
+      {!readOnly && !done && pend > 0 && (
+        <div className="fixed inset-x-0 bottom-0 z-40 border-t border-line bg-[#0f0d0c]/95 px-4 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-3 backdrop-blur-md">
+          <div className="mx-auto flex max-w-3xl items-center gap-3">
+            <p className="num min-w-0 flex-1 text-sm"><b>{ok}</b> de {posts.length} aprovados</p>
+            {confirm ? (
+              <>
+                <button className="btn" onClick={() => setConfirm(false)} disabled={busy}>Voltar</button>
+                <button className="btn-pri" onClick={all} disabled={busy}>{busy ? "Enviando…" : `Aprovar ${pend}`}</button>
+              </>
+            ) : (
+              <button className="btn-pri" onClick={() => setConfirm(true)}>{pend === 1 ? "Aprovar o que falta" : `Aprovar os ${pend} que faltam`}</button>
+            )}
+          </div>
+          {confirm && <p className="mx-auto mt-2 max-w-3xl text-xs text-mute">Você vai aprovar {pend} conteúdo{pend > 1 ? "s" : ""} do jeito que estão.{adj ? ` Os ${adj} com ajuste continuam com a equipe.` : ""}</p>}
+          {err && <p className="mx-auto mt-2 max-w-3xl text-sm text-bad" role="alert">{err}</p>}
+        </div>
+      )}
+      {next && <NextSteps posts={posts} agency={data.agency.name} client={data.client.name} title={data.delivery.title} token={token} who={who} readOnly={readOnly} onClose={() => setNext(false)} />}
+    </>
+  );
+}
+
+/** Tela depois do cronograma aprovado: o que acontece agora, em linguagem do cliente. */
+function NextSteps({ posts, agency, client, title, token, who, readOnly, onClose }: { posts: P[]; agency: string; client: string; title: string; token: string; who: string; readOnly: boolean; onClose: () => void }) {
+  useEffect(() => {
+    const esc = (e: KeyboardEvent) => { if (e.key === "Escape") onClose(); };
+    window.addEventListener("keydown", esc);
+    return () => window.removeEventListener("keydown", esc);
+  }, [onClose]);
+  const n = (k: Kind) => posts.filter((p) => p.kind === k).length;
+  const videos = n("reels"), arts = n("carrossel") + n("estatico");
+  const plural = (q: number, one: string, many: string) => `${q} ${q === 1 ? one : many}`;
+  const steps = [
+    ...(videos ? [{ t: "Gravação", d: `${plural(videos, "vídeo para gravar", "vídeos para gravar")}.`, rec: true }] : []),
+    { t: videos && arts ? "Edição e artes" : videos ? "Edição" : "Criação das artes", d: [videos ? plural(videos, "vídeo editado", "vídeos editados") : "", arts ? plural(arts, "arte criada", "artes criadas") : ""].filter(Boolean).join(" e ") + " a partir do que você aprovou." },
+    { t: "Revisão da equipe", d: `${agency} confere tudo antes de te mostrar.` },
+    { t: "Sua aprovação final", d: "Você recebe um link igual a este, agora com os vídeos e artes prontos, para aprovar ou pedir ajuste." },
+    { t: "Agendamento", d: "Com tudo aprovado, os posts são agendados nas datas do cronograma." },
+  ];
+  return (
+    <div className="fixed inset-0 z-50 grid place-items-center bg-black/70 p-4" onClick={onClose} role="dialog" aria-modal="true" aria-label="Próximos passos">
+      <div className="card max-h-[90vh] w-full max-w-lg overflow-y-auto p-6" onClick={(e) => e.stopPropagation()}>
+        <p className="text-sm font-semibold text-ok">Cronograma aprovado ✓</p>
+        <h2 className="mt-1 text-2xl font-extrabold tracking-tight">Obrigado! Agora é com a gente.</h2>
+        <p className="mt-2 text-[15px] text-mute">Veja o que acontece a partir de agora:</p>
+        <ol className="mt-5 grid gap-4">
+          {steps.map((s, i) => (
+            <li key={s.t} className="grid grid-cols-[2rem_minmax(0,1fr)] gap-3">
+              <span className={`grid size-8 place-items-center rounded-full text-sm font-bold ${i === 0 ? "bg-accent text-black" : "bg-paper text-mute"}`}>{i + 1}</span>
+              <div>
+                <p className="font-bold">{s.t}{i === 0 && <span className="ml-2 text-xs font-semibold text-accent">próximo passo</span>}</p>
+                <p className="mt-0.5 text-sm text-ink/80">{s.d}</p>
+                {"rec" in s && <RecordingPicker token={token} who={who} client={client} title={title} readOnly={readOnly} />}
+              </div>
+            </li>
+          ))}
+        </ol>
+        <button className="btn-pri mt-6 w-full" onClick={onClose}>Entendi</button>
+      </div>
+    </div>
+  );
+}
+
+type RecInfo = { whatsapp: string | null; booked: (Slot & { status: "reservado" | "confirmado" }) | null; free: Slot[] };
+
+/** Escolher horário de gravação na agenda única da agência (só horários livres). */
+function RecordingPicker({ token, who, client, title, readOnly }: { token: string; who: string; client: string; title: string; readOnly: boolean }) {
+  const [info, setInfo] = useState<RecInfo | null | undefined>(undefined);
+  const [pick, setPick] = useState<Slot | null>(null);
+  const [changing, setChanging] = useState(false);
+  const [note, setNote] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState("");
+  const load = async () => {
+    const { data, error } = await supabase.rpc("get_public_recording", { token });
+    setInfo(error ? null : (data as RecInfo));
+  };
+  useEffect(() => { load(); }, [token]); // eslint-disable-line react-hooks/exhaustive-deps
+  if (info === undefined) return <p className="mt-2 text-sm text-mute">Carregando horários…</p>;
+  if (info === null) return <p className="mt-1 text-sm text-ink/80">A equipe vai combinar com você o melhor dia e horário.</p>;
+  const label = (s: Slot) => `${WEEKDAYS[weekdayOf(dayKey(s.starts_at))]} ${ddmm(dayKey(s.starts_at))}, ${rangeLabel(s)}${s.place ? ` · ${s.place}` : ""}`;
+  const wa = info.whatsapp ? waLink(info.whatsapp, `Olá! Aqui é ${who || "o cliente"} (${client}). Aprovei o cronograma de ${title} e quero falar sobre a gravação.`) : null;
+  const book = async () => {
+    if (!pick) return;
+    setBusy(true); setErr("");
+    const { error } = await supabase.rpc("book_recording", { token, slot: pick.id, note: note.trim() || null, who: who || null });
+    setBusy(false);
+    if (error) { setErr(error.message.includes("livre") ? "Esse horário acabou de ser escolhido. Escolha outro." : "Não foi possível reservar. Tente de novo."); setPick(null); await load(); return; }
+    setPick(null); setChanging(false); setNote(""); await load();
+  };
+  const cancel = async () => {
+    if (!window.confirm("Cancelar este horário? Ele volta a ficar livre.")) return;
+    setBusy(true);
+    await supabase.rpc("cancel_recording", { token, who: who || null });
+    setBusy(false); await load();
+  };
+  const b = info.booked;
+  const showPicker = !readOnly && (!b || (changing && b.status === "reservado"));
+  return (
+    <div className="mt-3 rounded-xl border border-line p-3">
+      {b && (
+        <div>
+          <p className="text-sm"><b>Sua gravação:</b> {label(b)}</p>
+          <p className={`mt-0.5 text-xs font-semibold ${b.status === "confirmado" ? "text-ok" : "text-warn"}`}>{b.status === "confirmado" ? "Confirmada pela equipe ✓" : "Reservada · aguardando a equipe confirmar"}</p>
+          {b.status === "reservado" && !readOnly && !changing && (
+            <div className="mt-2 flex gap-3 text-sm font-semibold">
+              <button className="text-accent" onClick={() => setChanging(true)}>Trocar horário</button>
+              <button className="text-mute hover:text-ink" onClick={cancel} disabled={busy}>Cancelar</button>
+            </div>
+          )}
+        </div>
+      )}
+      {showPicker && (
+        info.free.length ? (
+          <div className={b ? "mt-3 border-t border-line pt-3" : ""}>
+            <p className="text-sm font-semibold">{b ? "Escolha o novo horário" : "Escolha um horário para a gravação"}</p>
+            <div className="mt-2 grid max-h-64 gap-3 overflow-y-auto pr-1">
+              {byDay(info.free).map(([d, ss]) => (
+                <div key={d}>
+                  <p className="text-xs font-bold text-mute">{WEEKDAYS[weekdayOf(d)]}, {ddmm(d)}</p>
+                  <div className="mt-1 flex flex-wrap gap-2">
+                    {ss.map((s) => (
+                      <button key={s.id} onClick={() => setPick(s)} aria-pressed={pick?.id === s.id}
+                        className={`rounded-lg border px-3 py-1.5 text-sm font-semibold ${pick?.id === s.id ? "border-accent bg-accent text-black" : "border-line hover:border-ink"}`}>
+                        {rangeLabel(s)}{s.place ? <span className="ml-1 font-normal opacity-70">· {s.place}</span> : null}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              ))}
+            </div>
+            {pick && (
+              <div className="mt-3">
+                <input className="field" placeholder="Observação (opcional): endereço, quem vai gravar…" value={note} maxLength={500} onChange={(e) => setNote(e.target.value)} />
+                <button className="btn-pri mt-2 w-full" onClick={book} disabled={busy}>{busy ? "Reservando…" : `Reservar ${label(pick)}`}</button>
+              </div>
+            )}
+            {changing && <button className="mt-2 text-sm font-semibold text-mute" onClick={() => { setChanging(false); setPick(null); }}>Manter o horário atual</button>}
+          </div>
+        ) : <p className="text-sm text-mute">{b ? "Não há outros horários livres agora." : "A equipe ainda não abriu horários de gravação."} {wa ? "Fale com a gente pelo WhatsApp." : "A equipe vai combinar com você."}</p>
+      )}
+      {readOnly && !b && <p className="text-sm text-mute">O cliente escolhe aqui um horário livre da agenda de gravação ({info.free.length} livre{info.free.length === 1 ? "" : "s"} agora).</p>}
+      {err && <p className="mt-2 text-sm text-bad" role="alert">{err}</p>}
+      {wa && <a className="btn mt-3 inline-flex" href={wa} target="_blank" rel="noopener">Falar com a equipe no WhatsApp</a>}
+    </div>
+  );
+}
+
+const KIND_TONE: Record<Kind, string> = { reels: "bg-[#c084fc]", carrossel: "bg-[#60a5fa]", estatico: "bg-[#fbbf24]" };
+
+/** Texto longo legível: parágrafos separados, corta em 5 linhas com "ler tudo". */
+function ReadBlock({ label, text }: { label: string; text: string }) {
+  const [open, setOpen] = useState(false);
+  const long = text.length > 320 || text.split("\n").length > 6;
+  return (
+    <section className="mt-4">
+      <p className="text-[11px] font-bold uppercase tracking-[0.08em] text-mute">{label}</p>
+      <div className={`relative mt-1.5 ${long && !open ? "max-h-[8.5rem] overflow-hidden" : ""}`}>
+        <p className="whitespace-pre-line text-[16px] leading-7 text-ink/90">{text}</p>
+        {long && !open && <span className="pointer-events-none absolute inset-x-0 bottom-0 h-12 bg-gradient-to-t from-card to-transparent" />}
+      </div>
+      {long && <button className="mt-1 text-sm font-semibold text-accent" onClick={() => setOpen(!open)}>{open ? "Mostrar menos" : `Ler ${label.toLowerCase()} completa`}</button>}
+    </section>
+  );
+}
+
+function PlanItem({ p, token, who, readOnly, onDone }: { p: P; token: string; who: string; readOnly: boolean; onDone: () => Promise<void> }) {
+  const [asking, setAsking] = useState(false);
+  const [note, setNote] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState("");
+  const act = async (decision: "aprovado" | "ajuste" | "pendente") => {
+    if (readOnly) return;
+    if (decision === "ajuste" && !note.trim()) { setErr("Escreva o que precisa mudar."); return; }
+    setBusy(true); setErr("");
+    const { error } = await supabase.rpc("review_plan", { token, post: p.id, decision, note: decision === "ajuste" ? note.trim() : null, who: who || null });
+    setBusy(false);
+    if (error) { setErr("Não foi possível enviar. Recarregue a página e tente de novo."); return; }
+    setAsking(false); setNote("");
+    await onDone();
+  };
+  const ring = p.plan_approval === "aprovado" ? "border-ok/50" : p.plan_approval === "ajuste" ? "border-warn/60" : "";
+  return (
+    <article id={`plano-${p.id}`} className={`card scroll-mt-24 overflow-hidden ${ring}`}>
+      <div className="flex items-center gap-2 border-b border-line px-4 py-2.5 sm:px-6">
+        <span className={`size-2 rounded-full ${KIND_TONE[p.kind]}`} />
+        <span className="text-xs font-bold uppercase tracking-[0.08em]">{KIND_LABEL[p.kind]} {p.number}</span>
+        {p.scheduled_at && <span className="num text-xs text-mute">· {WEEKDAYS[weekdayOf(dayKey(p.scheduled_at))]} {ddmm(dayKey(p.scheduled_at))}, {fmtTime(p.scheduled_at)}</span>}
+        <span className="ml-auto">
+          {p.plan_approval === "aprovado" && <span className="chip bg-ok/15 text-ok">✓ Aprovado</span>}
+          {p.plan_approval === "ajuste" && <span className="chip bg-warn/15 text-warn">Ajuste pedido</span>}
+        </span>
+      </div>
+      <div className="px-4 pb-5 pt-4 sm:px-6">
+        <h4 className="text-[20px] font-extrabold leading-snug tracking-tight">{p.title?.trim() || `${KIND_LABEL[p.kind]} ${p.number}`}</h4>
+        {p.caption?.trim() && <ReadBlock label="Legenda" text={p.caption} />}
+        {p.script?.trim() && <ReadBlock label="Roteiro" text={p.script} />}
+        {!p.caption?.trim() && !p.script?.trim() && <p className="mt-3 text-sm text-mute">Sem legenda ou roteiro escrito ainda.</p>}
+        {p.plan_approval === "ajuste" && p.plan_note && <p className="mt-4 rounded-lg bg-warn/10 p-3 text-sm"><b>Pedido de ajuste:</b> {p.plan_note}</p>}
+
+        {p.plan_approval === "pendente" ? (
+          asking ? (
+            <div className="mt-5">
+              <label className="label" htmlFor={`n-${p.id}`}>O que precisa mudar neste conteúdo?</label>
+              <textarea id={`n-${p.id}`} autoFocus className="field min-h-24" maxLength={2000} value={note} onChange={(e) => { setNote(e.target.value); setErr(""); }} placeholder="Ex.: trocar o tema, ajustar a legenda, mudar a data" />
+              <div className="mt-2 flex gap-2">
+                <button className="btn" onClick={() => { setAsking(false); setErr(""); }} disabled={busy}>Cancelar</button>
+                <button className="btn-pri" onClick={() => act("ajuste")} disabled={busy}>{busy ? "Enviando…" : "Enviar pedido"}</button>
+              </div>
+            </div>
+          ) : (
+            <div className="mt-5 grid grid-cols-2 gap-2 border-t border-line pt-4 sm:flex sm:justify-end">
+              <button className="btn min-h-11" onClick={() => setAsking(true)} disabled={busy || readOnly}>Pedir ajuste</button>
+              <button className="btn-pri min-h-11 bg-ok text-[#04140c]" onClick={() => act("aprovado")} disabled={busy || readOnly}>{busy ? "Enviando…" : "Aprovar"}</button>
+            </div>
+          )
+        ) : (
+          <div className="mt-4 flex justify-end"><button className="text-sm font-semibold text-mute hover:text-ink disabled:opacity-50" onClick={() => act("pendente")} disabled={busy || readOnly}>Desfazer</button></div>
+        )}
+        {readOnly && p.plan_approval === "pendente" && !asking && <p className="mt-2 text-right text-xs text-mute">Prévia da equipe: só o cliente aprova ou pede ajuste.</p>}
+        {err && <p className="mt-2 text-sm text-bad" role="alert">{err}</p>}
+      </div>
+    </article>
   );
 }

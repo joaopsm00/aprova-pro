@@ -1,11 +1,21 @@
 "use client";
+import { toTrash } from "@/lib/templates";
 import Link from "next/link";
+import { DateInput, TimeInput } from "@/components/DateInput";
 import { useParams, useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
 import Shell, { eventText } from "@/components/Shell";
 import DeleteButton from "@/components/Confirm";
 import ImportCronograma from "@/components/ImportCronograma";
-import { supabase, type Client, type Delivery, type Folders, type Kind, type Media, type Post } from "@/lib/supabase";
+import PlanBar from "@/components/PlanBar";
+import PlanTemplates from "@/components/PlanTemplates";
+import DeliverySteps from "@/components/DeliverySteps";
+import { currentStep, deliverySteps, type StepKey } from "@/lib/etapas";
+import MentionBox, { CommentText } from "@/components/MentionBox";
+import type { Mentionable } from "@/lib/mentions";
+import { relTime as relT } from "@/lib/dates";
+import { changedParts, reviewText, roundInfo, roundLimit } from "@/lib/rounds";
+import { supabase, getMe, type Client, type Delivery, type Folders, type Kind, type Media, type Post, type Review } from "@/lib/supabase";
 import { KIND_LABEL, GROUP_FIELDS, coverOf, driveLinks, folderId, folderUrl, groupsOf, isImageEntry, keepPins, linkTarget, natural, partLinks, plan, ratioIssue, readSubfolders, thumb, viewUrl, type Entry, type Group } from "@/lib/drive";
 import { WEEKDAYS, weekdayOf, addDays, dayKey, ddmm, fmtDate, localParts, mondayOf, relTime, toIso } from "@/lib/dates";
 
@@ -34,6 +44,9 @@ function Editor() {
   const [copied, setCopied] = useState(false);
   const [adding, setAdding] = useState(false);
   const [agencyRem, setAgencyRem] = useState("");
+  const [agencyRounds, setAgencyRounds] = useState<number | null>(null);
+  const [cards, setCards] = useState<{ id: string; post_id: string | null; delivery_id: string | null; recording_delivery_id?: string | null }[]>([]);
+  const [team, setTeam] = useState<{ me: string; members: Mentionable[] }>({ me: "", members: [] });
   const [events, setEvents] = useState<{ id: string; kind: string; name: string | null; detail: string | null; created_at: string }[]>([]);
   const pending = useRef<Record<string, Partial<Post>>>({});
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -47,14 +60,17 @@ function Editor() {
       if (!del) return;
       const { data: ev } = await supabase.from("client_events").select("id,kind,name,detail,created_at").eq("delivery_id", id).order("created_at", { ascending: false }).limit(20);
       setEvents(ev || []);
+      Promise.all([getMe(), supabase.from("members").select("user_id,email,name")]).then(([u, m]) =>
+        setTeam({ me: u.data.user?.id || "", members: (m.data as Mentionable[]) || [] }));
       const [cl, ps, ag] = await Promise.all([
         supabase.from("clients").select("*").eq("id", del.client_id).single(),
         supabase.from("posts").select("*").eq("delivery_id", id),
-        supabase.from("agency").select("reminders").single(),
+        supabase.from("agency").select("reminders,max_rounds").single(),
       ]);
       setD(del as Delivery); setFolders((del as Delivery).folders || {});
       setC(cl.data as Client); setPosts(((ps.data as Post[]) || []).sort(sortPosts));
       setAgencyRem(ag.data?.reminders || "");
+      setAgencyRounds(ag.data?.max_rounds ?? null);
     })();
   }, [id]);
 
@@ -81,6 +97,26 @@ function Editor() {
     setSaving("saved"); setTimeout(() => setSaving((x) => (x === "saved" ? "" : x)), 2500);
     return true;
   };
+  // conteúdo mudou depois de aprovado: volta para o cliente aprovar a nova versão
+  const reopen = async (p: Post) => {
+    const { error } = await supabase.from("posts").update({ approval: "pendente", approval_note: null }).eq("id", p.id);
+    if (error) return;
+    setPosts((ps) => ps.map((x) => (x.id === p.id ? { ...x, approval: "pendente", approval_note: null, changed_after_approval: false } : x)));
+    if (d?.status === "aprovado") await saveDelivery({ status: "enviado", approved_at: null });
+  };
+  // cards em Demandas ligados a esta entrega: o do cronograma e um de produção por post
+  const loadCards = async () => {
+    const { data: ps } = await supabase.from("posts").select("id").eq("delivery_id", id);
+    const ids = ((ps as { id: string }[]) || []).map((x) => x.id);
+    const sel = "id,post_id,delivery_id";
+    const [a, b, c2] = await Promise.all([
+      supabase.from("tasks").select(sel).eq("delivery_id", id),
+      ids.length ? supabase.from("tasks").select(sel).in("post_id", ids) : Promise.resolve({ data: [] }),
+      supabase.from("tasks").select("id,post_id,delivery_id,recording_delivery_id").eq("recording_delivery_id", id),
+    ]);
+    setCards([...((a.data as typeof cards) || []), ...((b.data as typeof cards) || []), ...((c2.data as typeof cards) || [])]);
+  };
+  useEffect(() => { loadCards(); }, [id, d?.plan_status]); // eslint-disable-line react-hooks/exhaustive-deps
   const patchPost = (pid: string, patch: Partial<Post>) => {
     const resort = "scheduled_at" in patch;
     setPosts((ps) => {
@@ -105,7 +141,13 @@ function Editor() {
   // Publicação no Instagram ao vivo: quando o agendador ou o botão mudam o post no banco,
   // atualiza só os campos de publicação (não mexe no que está sendo editado).
   useEffect(() => {
-    const LIVE = ["posted", "ig_media_id", "published_at", "publish_error", "ig_publish_state", "auto_publish", "publishing_at"] as const;
+    // campos que mudam fora desta tela: publicação, decisões do cliente (cronograma e aprovação final)
+    const LIVE = ["posted", "ig_media_id", "published_at", "publish_error", "ig_publish_state", "auto_publish", "publishing_at",
+      "plan_approval", "plan_note", "plan_at", "approval", "approval_note", "adjust_count", "changed_after_approval"] as const;
+    const refreshDelivery = async () => {
+      const { data } = await supabase.from("deliveries").select("status,approved_at,approved_by,plan_status,plan_sent_at,plan_approved_at,plan_approved_by").eq("id", id).single();
+      if (data) setD((x) => (x ? { ...x, ...(data as Partial<Delivery>) } : x));
+    };
     const ch = supabase.channel(`posts-${id}`)
       .on("postgres_changes", { event: "UPDATE", schema: "public", table: "posts", filter: `delivery_id=eq.${id}` }, (msg) => {
         const n = msg.new as Partial<Post> & { id: string };
@@ -115,6 +157,12 @@ function Editor() {
           for (const k of LIVE) if (k in n) (patch as Record<string, unknown>)[k] = (n as Record<string, unknown>)[k];
           return { ...x, ...patch };
         }));
+      })
+      // cada ação do cliente gera um evento: atualiza a atividade, o status da entrega e os cards
+      .on("postgres_changes", { event: "INSERT", schema: "public", table: "client_events", filter: `delivery_id=eq.${id}` }, (msg) => {
+        const e = msg.new as { id: string; kind: string; name: string | null; detail: string | null; created_at: string };
+        setEvents((x) => (x.some((y) => y.id === e.id) ? x : [e, ...x].slice(0, 20)));
+        if (e.kind !== "view") { refreshDelivery(); loadCards(); }
       })
       .subscribe();
     return () => { supabase.removeChannel(ch); };
@@ -174,7 +222,7 @@ function Editor() {
   const delPost = async (pid: string) => {
     delete pending.current[pid];
     setPosts((ps) => ps.filter((p) => p.id !== pid));
-    await supabase.from("posts").delete().eq("id", pid);
+    await toTrash("post", pid);
   };
   // troca os arquivos de dois posts do mesmo tipo e trava a escolha
   const swap = async (a: Post, b: Post, g: Group) => {
@@ -300,29 +348,50 @@ function Editor() {
       setPublishingId(null); setPublishPhase(null);
     }
   };
-  const delDelivery = async () => { await supabase.from("deliveries").delete().eq("id", id); router.replace(`/clientes/${d!.client_id}`); };
+  const delDelivery = async () => { await toTrash("delivery", id); router.replace(`/clientes/${d!.client_id}`); };
 
   const unscheduled = posts.filter((p) => !p.scheduled_at).length;
 
   if (!d || !c) return <p className="text-mute">Carregando…</p>;
+  const steps = deliverySteps(d, posts);
+  const now = currentStep(steps);
+  const go = (k: StepKey) => document.getElementById(`etapa-${k === "final" || k === "publicacao" ? "envio" : k}`)?.scrollIntoView({ behavior: "smooth", block: "start" });
+  const planOpen = d.plan_status === "rascunho" || d.plan_status === "enviado";
+  const approvedN = posts.filter((p) => p.approval === "aprovado").length;
+  const adjustN = posts.filter((p) => p.approval === "ajuste").length;
+  const reloadPosts = async () => { const { data } = await supabase.from("posts").select("*").eq("delivery_id", id); setPosts(((data as Post[]) || []).sort(sortPosts)); loadCards(); };
+  const planCard = cards.find((t) => t.delivery_id === id);
+  const postCards = cards.filter((t) => t.post_id);
+  const cardOf = (pid: string) => postCards.find((t) => t.post_id === pid)?.id;
+  const recCard = cards.find((t) => t.recording_delivery_id === id)?.id;
+  const recOf = (pid: string) => (posts.find((p) => p.id === pid)?.kind === "reels" ? recCard : undefined);
+
   return (
     <>
       <Link href={`/clientes/${c.id}`} className="text-sm font-semibold text-mute hover:text-ink">← {c.name}</Link>
       <div className="mt-3 flex flex-wrap items-center gap-3">
         <input aria-label="Título da entrega" className="title-wide min-w-0 flex-1 bg-transparent text-[clamp(30px,4.4vw,44px)] outline-none focus:underline focus:decoration-accent" value={d.title}
           onChange={(e) => setD({ ...d, title: e.target.value })} onBlur={(e) => saveDelivery({ title: e.target.value })} />
-        <select aria-label="Situação" className="field w-auto" value={d.status} onChange={(e) => saveDelivery({ status: e.target.value as Delivery["status"] })}>
-          <option value="rascunho">Rascunho</option><option value="enviado">Enviado</option><option value="aprovado">Aprovado</option>
-        </select>
-        <DeleteButton title={`Apagar a entrega ${d.title}?`} detail="Apaga a entrega e os posts dela. O link enviado ao cliente para de funcionar. Os arquivos no Drive não são tocados." onConfirm={delDelivery} />
-        <button className="btn" onClick={saveAll} disabled={saving === "saving"}>{saving === "saving" ? "Salvando…" : "Salvar"}</button>
+        <span className={`text-sm font-semibold ${saving === "error" ? "text-bad" : dirty ? "text-warn" : "text-ok"}`} aria-live="polite">
+          {saving === "error" ? "Não salvou" : saving === "saving" ? "Salvando…" : dirty ? "Alterações não salvas" : "Tudo salvo ✓"}
+        </span>
+        {(dirty || saving === "error") && <button className="btn" onClick={saveAll} disabled={saving === "saving"}>Salvar</button>}
         <a className="btn" href={`/p/${d.public_token}`} target="_blank" rel="noopener" onClick={() => { flush(); }}>Ver como o cliente</a>
-        <button className="btn-pri" onClick={send}>{copied ? "Link copiado ✓" : d.status === "rascunho" ? "Enviar e copiar link" : "Copiar link do cliente"}</button>
+        <details className="relative">
+          <summary className="btn cursor-pointer list-none" aria-label="Mais opções">⋯</summary>
+          <div className="card absolute right-0 z-20 mt-1 grid w-64 gap-3 p-3 shadow-lg">
+            <label className="text-xs font-semibold text-mute">Situação da aprovação final
+              <select aria-label="Situação" className="field mt-1" value={d.status} onChange={(e) => saveDelivery({ status: e.target.value as Delivery["status"] })}>
+                <option value="rascunho">Rascunho</option><option value="enviado">Enviado</option><option value="aprovado">Aprovado</option>
+              </select>
+            </label>
+            <DeleteButton title={`Apagar a entrega ${d.title}?`} detail="A entrega vai para a lixeira com os posts e demandas dela, e o link do cliente para de abrir. Dá para restaurar por 30 dias." onConfirm={delDelivery} />
+          </div>
+        </details>
       </div>
-      <p className={`mt-1 text-sm font-semibold ${saving === "error" ? "text-bad" : dirty ? "text-warn" : "text-ok"}`} aria-live="polite">
-        {saving === "error" ? "Não consegui salvar. Confira a internet e clique em Salvar de novo." : saving === "saving" ? "Salvando…" : dirty ? "Alterações não salvas" : saving === "saved" ? "Tudo salvo ✓" : "Tudo salvo"}
-      </p>
-      {d.status !== "rascunho" && <p className="mt-2 break-all text-sm text-mute">Link do cliente: <a className="font-semibold text-ink underline" href={link} target="_blank" rel="noopener">{link}</a></p>}
+      {saving === "error" && <p className="mt-1 text-sm text-bad">Não consegui salvar. Confira a internet e clique em Salvar de novo.</p>}
+
+      <DeliverySteps steps={steps} onGo={go} />
 
       {events.length > 0 && (
         <details className="card mt-4 p-4">
@@ -338,10 +407,31 @@ function Editor() {
         </details>
       )}
 
-      {/* 1. Pastas */}
-      <section className="card mt-6 p-5">
-        <h2 className="text-lg font-bold">1. Pastas do Drive</h2>
-        <p className="text-sm text-mute">Cole os links. Vídeos e capas casam pelo número (1.mp4 + 1.png = REELS 1). Em Conteúdos, imagem solta vira estático e subpasta vira carrossel; também vale separar em pastas CARROSSEIS (uma subpasta por carrossel) e ESTATICOS. Lâminas soltas com nome "Carrossel 1 - 2" entram no CARROSSEL 1.</p>
+      {/* Etapa 1: cronograma (texto dos posts) */}
+      <div id="etapa-cronograma" className="scroll-mt-20">
+        <PlanBar d={d} posts={posts} link={link} onDelivery={saveDelivery} onPosts={reloadPosts} events={events} />
+        <p className="mt-2 text-sm text-mute">
+          {planCard && <>Em Demandas: <Link className="font-semibold text-ink underline" href={`/demandas?d=${planCard.id}`}>card da entrega</Link>, com as tarefas de cada post dentro. </>}
+          {postCards.length > 0
+            ? <><b className="text-ink">{postCards.length} de {posts.length} posts</b> já viraram tarefas (reels: gravação e edição do mês em checklist; artes: criar) · <Link className="font-semibold text-ink underline" href="/demandas">ver no quadro</Link></>
+            : posts.length > 0 && planOpen ? <>Quando o cliente aprovar o cronograma, os reels entram numa demanda única de Gravação e depois numa de Edição, cada uma com checklist; editado, o reels vira demanda própria em Revisão interna. Artes vão para Design.</> : null}
+        </p>
+        {(planOpen || !posts.length) && (
+          <ImportCronograma deliveryId={id} clientId={c.id} title={d.title} posts={posts} beforeApply={flush} onDone={reloadPosts} />
+        )}
+      </div>
+
+      {/* Etapa 2: arquivos do Drive */}
+      <details id="etapa-producao" className="card group mt-6 scroll-mt-20 p-5" open={!planOpen || Object.values(folders).some(Boolean) || undefined}>
+        <summary className="flex cursor-pointer list-none flex-wrap items-center justify-between gap-2">
+          <span>
+            <span className="block text-xs font-semibold text-accent">Etapa 2 · Produção</span>
+            <span className="text-lg font-bold">Arquivos do Drive</span>
+            {planOpen && <span className="block text-sm text-mute">Normalmente vem depois que o cliente aprova o cronograma.</span>}
+          </span>
+          <span className="text-sm font-semibold text-mute group-open:hidden">Abrir</span>
+        </summary>
+        <p className="mt-3 text-sm text-mute">Cole os links. Vídeos e capas casam pelo número (1.mp4 + 1.png = REELS 1). Em Conteúdos, imagem solta vira estático e subpasta vira carrossel; também vale separar em pastas CARROSSEIS (uma subpasta por carrossel) e ESTATICOS. Lâminas soltas com nome "Carrossel 1 - 2" entram no CARROSSEL 1.</p>
         <div className="mt-4 grid gap-3 md:grid-cols-3">
           {(["videos", "capas", "conteudos"] as const).map((k) => {
             const fid = folderId(folders[k]);
@@ -356,48 +446,68 @@ function Editor() {
           })}
         </div>
         <div className="mt-4 flex flex-wrap items-center gap-3">
-          <button className="btn-pri" onClick={readDrive} disabled={sync.busy}>{sync.busy ? "Lendo…" : posts.length ? "Atualizar do Drive" : "Ler pastas e montar posts"}</button>
+          <button className="btn-pri" onClick={readDrive} disabled={sync.busy}>{sync.busy ? "Lendo…" : posts.length ? "Ler pastas e ligar arquivos" : "Ler pastas e montar posts"}</button>
           {sync.msg && <span className={`text-sm ${sync.err ? "text-bad" : "text-ink"}`}>{sync.msg}</span>}
         </div>
         {sync.notes.length > 0 && (
           <ul className="mt-3 list-disc space-y-0.5 pl-5 text-sm text-warn">{sync.notes.map((n, i) => <li key={i}>{n}</li>)}</ul>
         )}
-        {posts.length > 0 && <p className="mt-3 text-xs text-mute">Atualizar não apaga datas, títulos nem legendas: só troca os arquivos.</p>}
+        {posts.length > 0 && <p className="mt-3 text-xs text-mute">Ler de novo não apaga datas, títulos, legendas nem roteiros: só troca os arquivos.</p>}
+      </details>
+
+      {/* Etapas 3 e 4: aprovação final e publicação */}
+      <section id="etapa-envio" className={`card mt-6 scroll-mt-20 p-5 ${now === "producao" || now === "final" ? "border-accent/40" : ""}`}>
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div className="min-w-0">
+            <p className="text-xs font-semibold text-accent">Etapa 3 · Aprovação final</p>
+            <h2 className="text-lg font-bold">{d.status === "rascunho" ? "Enviar os conteúdos prontos" : d.status === "enviado" ? "Cliente aprovando os conteúdos" : "Conteúdos aprovados"}</h2>
+            <p className="mt-0.5 text-sm text-mute">
+              {d.status === "rascunho" && (planOpen ? "Primeiro o cliente aprova o cronograma. Depois, com os arquivos ligados, envie o link para a aprovação final." : "Com os arquivos ligados aos posts, envie o link. O cliente vê os vídeos e artes e aprova cada um.")}
+              {d.status === "enviado" && <><b className="text-ok">{approvedN} aprovados</b> · <b className={adjustN ? "text-bad" : "text-mute"}>{adjustN} com ajuste</b> · {posts.length - approvedN - adjustN} pendentes</>}
+              {d.status === "aprovado" && <>Tudo aprovado{d.approved_by ? ` por ${d.approved_by}` : ""}. Agende ou publique cada post na lista abaixo (etapa 4).</>}
+            </p>
+          </div>
+          {d.status === "rascunho"
+            ? <button className={planOpen ? "btn" : "btn-pri"} onClick={send}>{copied ? "Link copiado ✓" : "Enviar e copiar link"}</button>
+            : <button className="btn" onClick={send}>{copied ? "Link copiado ✓" : "Copiar link do cliente"}</button>}
+        </div>
+        {d.status !== "rascunho" && <p className="mt-2 break-all text-xs text-mute">Link: <a className="font-semibold text-ink underline" href={link} target="_blank" rel="noopener">{link}</a></p>}
+        <details className="mt-4">
+          <summary className="cursor-pointer text-sm font-semibold text-mute hover:text-ink">Lembretes que aparecem para o cliente</summary>
+          <textarea aria-label="Lembretes" className="field mt-2 min-h-28" placeholder={agencyRem} value={d.reminders ?? ""} onChange={(e) => setD({ ...d, reminders: e.target.value })} onBlur={(e) => saveDelivery({ reminders: e.target.value || null })} />
+          <p className="mt-1 text-xs text-mute">Em branco, usa o texto padrão da agência (Equipe e marca).</p>
+        </details>
       </section>
 
-      <ImportCronograma deliveryId={id} clientId={c.id} title={d.title} posts={posts} beforeApply={flush}
-        onDone={async () => { const { data: ps } = await supabase.from("posts").select("*").eq("delivery_id", id); setPosts(((ps as Post[]) || []).sort(sortPosts)); }} />
-
-      {/* 2. Posts */}
+      {/* Posts: a mesma lista serve para todas as etapas */}
       <section className="mt-8">
         <div className="flex flex-wrap items-end justify-between gap-3">
           <div>
-            <h2 className="text-lg font-bold">2. Datas e horários</h2>
+            <h2 className="text-lg font-bold">Posts do mês</h2>
             <p className="text-sm text-mute">{posts.length} posts{unscheduled ? <> · <b className="text-warn">{unscheduled} sem data</b></> : posts.length ? " · todos com data" : ""}</p>
           </div>
+          <div className="flex gap-2">
+          <PlanTemplates posts={posts} deliveryId={id} clientId={d.client_id} title={d.title} me={team.me}
+            onAdded={(ps) => setPosts((cur) => [...cur, ...ps].sort(sortPosts))} />
           <div className="relative">
-            <button className="btn" onClick={() => setAdding(!adding)}>+ Post sem arquivo</button>
+            <button className="btn" onClick={() => setAdding(!adding)}>+ Post</button>
             {adding && (
               <div className="card absolute right-0 z-10 mt-1 grid w-48 p-1 shadow-lg">
                 {(["reels", "carrossel", "estatico"] as Kind[]).map((k) => <button key={k} className="rounded-md px-3 py-2 text-left text-sm font-semibold hover:bg-paper" onClick={() => addPost(k)}>{KIND_LABEL[k]}</button>)}
               </div>
             )}
           </div>
+          </div>
         </div>
         {posts.length > 0 && <MiniCal posts={posts} />}
+        {!posts.length && <p className="card mt-4 p-5 text-sm text-mute">Nenhum post ainda. Importe o cronograma, crie em “+ Post” ou leia as pastas do Drive.</p>}
         <div className="mt-4 grid gap-3">
           {posts.map((p) => (
-            <PostRow key={p.id} p={p} handle={c.handle} publishing={publishingId === p.id} phase={publishingId === p.id ? publishPhase : null}
+            <PostRow key={p.id} p={p} handle={c.handle} limit={roundLimit(c, { max_rounds: agencyRounds })}
+              onReopen={() => reopen(p)} team={team} card={cardOf(p.id)} rec={recOf(p.id)} publishing={publishingId === p.id} phase={publishingId === p.id ? publishPhase : null}
               onPatch={patchPost} onDelete={delPost} onSwap={() => setSwapping(p)} onUnpin={() => unpin(p)} onPublish={() => publishNow(p)} />
           ))}
         </div>
-      </section>
-
-      {/* 3. Lembretes */}
-      <section className="card mt-8 p-5">
-        <h2 className="text-lg font-bold">3. Lembretes para o cliente</h2>
-        <textarea aria-label="Lembretes" className="field mt-3 min-h-28" placeholder={agencyRem} value={d.reminders ?? ""} onChange={(e) => setD({ ...d, reminders: e.target.value })} onBlur={(e) => saveDelivery({ reminders: e.target.value || null })} />
-        <p className="mt-1 text-xs text-mute">Em branco, usa o texto padrão da agência (Equipe e marca).</p>
       </section>
       {swapping && <SwapModal p={swapping} posts={posts} onPick={swap} onLink={setFromLink} onSlides={setSlides} slidesFromLinks={slidesFromLinks} onClose={() => setSwapping(null)} />}
 
@@ -434,9 +544,13 @@ function useRatioIssues(p: Post) {
   return issues;
 }
 
-function PostRow({ p, handle, publishing, phase, onPatch, onDelete, onSwap, onUnpin, onPublish }: { p: Post; handle: string | null; publishing: boolean; phase: "saving" | "sending" | null; onPatch: (id: string, patch: Partial<Post>) => void; onDelete: (id: string) => void; onSwap: () => void; onUnpin: () => void; onPublish: () => void }) {
+function PostRow({ p, handle, limit, publishing, phase, onPatch, onDelete, onSwap, onUnpin, onPublish, onReopen, team, card, rec }: { p: Post; card?: string; rec?: string; handle: string | null; limit: number | null; onReopen: () => void; team: { me: string; members: Mentionable[] }; publishing: boolean; phase: "saving" | "sending" | null; onPatch: (id: string, patch: Partial<Post>) => void; onDelete: (id: string) => void; onSwap: () => void; onUnpin: () => void; onPublish: () => void }) {
   const { date, time } = localParts(p.scheduled_at);
   const [open, setOpen] = useState(false);
+  const [openScript, setOpenScript] = useState(false);
+  const [history, setHistory] = useState(false);
+  const [talk, setTalk] = useState(false);
+  const rounds = roundInfo(p.adjust_count, limit);
   const [confirmPub, setConfirmPub] = useState(false);
   const cv = coverOf(p);
   const ratio = useRatioIssues(p);
@@ -463,6 +577,10 @@ function PostRow({ p, handle, publishing, phase, onPatch, onDelete, onSwap, onUn
           {!!ratio.length && <span className="chip bg-bad/10 text-bad">proporção fora do padrão do IG</span>}
           {p.approval === "aprovado" && <span className="chip bg-ok/10 text-ok">✓ Aprovado pelo cliente</span>}
           {p.approval === "ajuste" && <span className="chip bg-bad/10 text-bad">Ajuste pedido</span>}
+          {rounds.used > 0 && <span className={`chip ${rounds.over ? "bg-bad/10 text-bad" : rounds.last ? "bg-warn/10 text-warn" : "bg-ink/5 text-mute"}`}
+            title={rounds.over ? "Passou do limite de rodadas combinado. O pedido continua registrado." : undefined}>
+            Rodada {rounds.round}{limit != null ? ` · ${rounds.used} de ${limit} ajustes` : ""}{rounds.over ? " · acima do limite" : ""}</span>}
+          {p.changed_after_approval && <span className="chip bg-warn/10 text-warn" title="A aprovação do cliente foi de uma versão anterior">Mudou depois de aprovado</span>}
           {p.ig_media_id && <span className="chip bg-ok/10 text-ok">Publicado no IG ✓</span>}
           {!p.ig_media_id && !p.posted && !p.ig_publish_state && p.auto_publish && p.scheduled_at && <span className="chip bg-accent/15 text-accent">Agendado no IG</span>}
           {date && <span className="text-xs text-mute">{WEEKDAYS[weekdayOf(date)]}</span>}
@@ -473,13 +591,19 @@ function PostRow({ p, handle, publishing, phase, onPatch, onDelete, onSwap, onUn
             onPatch(p.id, { posted: false, ...(p.ig_media_id ? { ig_media_id: null, published_at: null, publish_error: null } : {}) });
           }} /> Postado</label>
         </div>
+        {p.plan_approval === "ajuste" && (
+          <p className="mt-2 rounded-lg border border-warn/30 bg-warn/5 px-3 py-2 text-sm">
+            <b className="text-warn">Ajuste pedido no cronograma:</b> <span className="whitespace-pre-wrap break-words">“{p.plan_note}”</span>
+            <button className="btn-pri mt-2 block" onClick={() => window.dispatchEvent(new CustomEvent("plan-fix", { detail: p.id }))}>Corrigir e reenviar</button>
+          </p>
+        )}
         {!!ratio.length && (
           <p className="mt-1 text-xs text-bad">{ratio.join(" · ")}. O Instagram recusa essa arte na publicação: peça ao designer em 4:5 (1080×1350) ou 1:1.</p>
         )}
         <div className="mt-2 grid gap-2 sm:grid-cols-[minmax(0,1fr)_150px_110px]">
           <input aria-label="Tema" className="field" placeholder="Tema interno (não vai no post)" value={p.title || ""} onChange={(e) => onPatch(p.id, { title: e.target.value })} />
-          <input aria-label="Data" type="date" className="field" value={date} onChange={(e) => onPatch(p.id, { scheduled_at: toIso(e.target.value, time), ...(e.target.value ? {} : { auto_publish: false }) })} />
-          <input aria-label="Horário" type="time" className="field" value={time} disabled={!date} onChange={(e) => onPatch(p.id, { scheduled_at: toIso(date, e.target.value) })} />
+          <DateInput aria-label="Data" value={date} onChange={(v) => onPatch(p.id, { scheduled_at: toIso(v, time), ...(v ? {} : { auto_publish: false }) })} />
+          <TimeInput aria-label="Horário" value={time} disabled={!date} onChange={(v) => onPatch(p.id, { scheduled_at: toIso(date, v) })} />
         </div>
         {!!parts.length && (
           <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs">
@@ -490,6 +614,11 @@ function PostRow({ p, handle, publishing, phase, onPatch, onDelete, onSwap, onUn
         )}
         <div className="mt-2 flex flex-wrap items-center gap-4 text-xs font-semibold">
           <button className={p.caption?.trim() || open ? "text-mute hover:text-ink" : "text-accent hover:underline"} onClick={() => setOpen(!open)}>{open ? "Fechar legenda" : p.caption?.trim() ? "Legenda do Instagram ✓" : "+ Legenda do Instagram"}</button>
+          <button className={p.script?.trim() || openScript ? "text-mute hover:text-ink" : "text-accent hover:underline"} onClick={() => setOpenScript(!openScript)}>{openScript ? "Fechar roteiro" : p.script?.trim() ? "Roteiro ✓" : "+ Roteiro"}</button>
+          {rec && <Link className="text-mute hover:text-ink" href={`/demandas?d=${rec}`}>Gravação ↗</Link>}
+          {card && <Link className="text-mute hover:text-ink" href={`/demandas?d=${card}`}>{p.kind === "reels" ? "Edição" : "Arte"} ↗</Link>}
+          <button className="text-mute hover:text-ink" onClick={() => setTalk(!talk)}>{talk ? "Fechar conversa" : "Conversa da equipe"}</button>
+          <button className="text-mute hover:text-ink" onClick={() => setHistory(!history)}>{history ? "Fechar histórico" : "Histórico"}</button>
           <button className="text-mute hover:text-ink" onClick={onSwap}>{p.kind === "reels" ? "Trocar vídeo ou capa" : p.kind === "carrossel" ? "Lâminas" : "Trocar arte"} · colar link</button>
           {!!p.pins?.length && <button className="text-accent hover:underline" onClick={onUnpin} title="Na próxima leitura do Drive, volta a seguir o número do arquivo">Trocado à mão · desfazer</button>}
           {!p.posted && canPublish && igHandle && (
@@ -511,7 +640,7 @@ function PostRow({ p, handle, publishing, phase, onPatch, onDelete, onSwap, onUn
             </>
           )}
           <DeleteButton label="Apagar post" className="inline-flex items-center gap-1 text-mute hover:text-bad" title={`Apagar ${KIND_LABEL[p.kind]} ${p.number}?`}
-            detail="O post sai desta entrega e do link do cliente. O arquivo no Drive não é tocado. Se ler as pastas de novo, ele volta." onConfirm={() => onDelete(p.id)} />
+            detail="O post vai para a lixeira e sai do link do cliente. Dá para restaurar por 30 dias. O Drive não é tocado." onConfirm={() => onDelete(p.id)} />
         </div>
         <PublishProgress p={p} phase={phase} />
         {p.publish_error && (
@@ -526,6 +655,15 @@ function PostRow({ p, handle, publishing, phase, onPatch, onDelete, onSwap, onUn
           </div>
         )}
         {open && <textarea aria-label="Legenda do Instagram" placeholder="Legenda que vai no post do Instagram" className="field mt-2 min-h-24" value={p.caption || ""} onChange={(e) => onPatch(p.id, { caption: e.target.value })} />}
+        {p.changed_after_approval && p.approval === "aprovado" && (
+          <div className="mt-2 rounded-lg bg-warn/5 p-2 text-sm">
+            O cliente aprovou uma versão anterior deste post. Reenvie para ele aprovar a nova.
+            <button className="ml-2 text-xs font-semibold underline" onClick={onReopen}>Reenviar ao cliente</button>
+          </div>
+        )}
+        {history && <PostHistory postId={p.id} />}
+        {talk && <PostComments postId={p.id} team={team} />}
+        {openScript && <textarea aria-label="Roteiro" placeholder="Roteiro ou briefing: cenas, texto falado, referências. O cliente vê na aprovação do cronograma." className="field mt-2 min-h-24" value={p.script || ""} onChange={(e) => onPatch(p.id, { script: e.target.value })} />}
         {!open && p.caption?.trim() && <p className="mt-1 line-clamp-1 text-xs text-mute" title={p.caption}>Legenda: {p.caption}</p>}
       </div>
     </div>
@@ -752,6 +890,70 @@ function PublishProgress({ p, phase }: { p: Post; phase: "saving" | "sending" | 
       <div className="mt-1 h-1.5 overflow-hidden rounded-full bg-line">
         <div className={`h-full rounded-full transition-[width] duration-500 ${done ? "bg-ok" : "bg-accent"}`} style={{ width: `${pct}%` }} />
       </div>
+    </div>
+  );
+}
+
+/** Histórico de decisões do post: quem, quando, rodada, comentário e o que mudou de uma versão para outra. */
+function PostHistory({ postId }: { postId: string }) {
+  const [rows, setRows] = useState<Review[] | null>(null);
+  useEffect(() => {
+    supabase.from("post_reviews").select("*").eq("post_id", postId).order("created_at").then(({ data }) => setRows((data as Review[]) || []));
+  }, [postId]);
+  if (!rows) return <p className="mt-2 text-xs text-mute">Carregando histórico…</p>;
+  if (!rows.length) return <p className="mt-2 text-xs text-mute">Nenhuma decisão registrada ainda.</p>;
+  return (
+    <ol className="mt-2 grid gap-1.5 border-l border-line pl-3 text-xs">
+      {rows.map((r, i) => {
+        const diff = i > 0 ? changedParts(rows[i - 1].snapshot, r.snapshot) : [];
+        const tone = r.decision === "aprovado" ? "text-ok" : r.decision === "ajuste" ? "text-bad" : "text-ink";
+        return (
+          <li key={r.id}>
+            <span className={`font-semibold ${tone}`}>{reviewText(r)}</span>
+            <span className="text-mute"> · {fmtDate(r.created_at, true)}</span>
+            {r.note && <span className="block text-ink/90">“{r.note}”</span>}
+            {!!diff.length && <span className="block text-mute">Mudou desde a anterior: {diff.join(", ")}</span>}
+          </li>
+        );
+      })}
+    </ol>
+  );
+}
+
+type PComment = { id: string; user_id: string | null; body: string; created_at: string };
+/** Conversa interna sobre o post (o cliente não vê). @ avisa a pessoa marcada; quem está no card recebe aviso de cada comentário. */
+function PostComments({ postId, team }: { postId: string; team: { me: string; members: Mentionable[] } }) {
+  const [rows, setRows] = useState<PComment[] | null>(null);
+  const [err, setErr] = useState("");
+  const load = () => supabase.from("post_comments").select("id,user_id,body,created_at").eq("post_id", postId).order("created_at")
+    .then(({ data }) => setRows((data as PComment[]) || []));
+  useEffect(() => { load(); }, [postId]); // eslint-disable-line react-hooks/exhaustive-deps
+  const name = (uid: string | null) => { const m = team.members.find((x) => x.user_id === uid); return m ? m.name?.trim() || m.email.split("@")[0] : "Alguém"; };
+  const send = async (body: string, mentions: string[]) => {
+    setErr("");
+    const { error } = await supabase.from("post_comments").insert({ post_id: postId, body, mentions });
+    if (error) { setErr("Não deu para enviar. Tente de novo."); return false; }
+    await load();
+    return true;
+  };
+  const remove = async (id: string) => { await supabase.from("post_comments").delete().eq("id", id); load(); };
+  return (
+    <div className="mt-2 rounded-lg border border-line p-3">
+      <p className="text-xs font-semibold text-mute">Conversa da equipe · o cliente não vê</p>
+      {!rows ? <p className="mt-2 text-xs text-mute">Carregando…</p> : (
+        <ul className="mt-2 grid gap-2.5">
+          {rows.map((c) => (
+            <li key={c.id}>
+              <p className="text-xs text-mute"><b className="text-ink">{name(c.user_id)}</b> · {relT(c.created_at)}
+                {c.user_id === team.me && <button className="ml-2 hover:text-bad" onClick={() => remove(c.id)}>apagar</button>}</p>
+              <CommentText body={c.body} members={team.members} />
+            </li>
+          ))}
+          {rows.length === 0 && <li className="text-xs text-mute">Nenhum comentário ainda. Use @ para chamar alguém.</li>}
+        </ul>
+      )}
+      <MentionBox members={team.members} me={team.me} onSend={send} />
+      {err && <p className="mt-1 text-xs text-bad" role="alert">{err}</p>}
     </div>
   );
 }

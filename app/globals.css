@@ -80,3 +80,67 @@ body { font-family: var(--font-sans); -webkit-font-smoothing: antialiased; font-
   .viewfinder-in::before, .viewfinder-in::after { animation: none; }
   * { scroll-behavior: auto !important; }
 }
+
+/* ---------- Controles nativos no visual do app (caixinhas, seleção, datas, horários, arquivos) ---------- */
+input[type="checkbox"], input[type="radio"] {
+  appearance: none; -webkit-appearance: none; flex-shrink: 0; margin: 0;
+  width: 18px; height: 18px; display: inline-grid; place-content: center; vertical-align: middle;
+  border: 1.5px solid color-mix(in srgb, var(--color-mute) 65%, transparent); border-radius: 5px;
+  background: var(--color-raised); cursor: pointer;
+  transition: background-color .15s, border-color .15s, box-shadow .15s;
+}
+input[type="radio"] { border-radius: 999px; }
+input[type="checkbox"]::before, input[type="radio"]::before {
+  content: ""; width: 10px; height: 10px; transform: scale(0); transition: transform .12s ease-out; background: #1a0d00;
+}
+input[type="checkbox"]::before { clip-path: polygon(14% 44%, 0 65%, 50% 100%, 100% 16%, 80% 0%, 43% 62%); }
+input[type="radio"]::before { width: 8px; height: 8px; border-radius: 999px; }
+input[type="checkbox"]:hover:not(:disabled), input[type="radio"]:hover:not(:disabled) { border-color: var(--color-accent); }
+input[type="checkbox"]:checked, input[type="radio"]:checked { background: var(--color-accent); border-color: var(--color-accent); }
+input[type="checkbox"][class*="color-ok"]:checked { background: var(--color-ok); border-color: var(--color-ok); }
+input[type="checkbox"]:checked::before, input[type="radio"]:checked::before { transform: scale(1); }
+input[type="checkbox"]:focus-visible, input[type="radio"]:focus-visible { outline: none; box-shadow: 0 0 0 3px color-mix(in srgb, var(--color-accent) 35%, transparent); }
+input[type="checkbox"]:disabled, input[type="radio"]:disabled { opacity: .4; cursor: not-allowed; }
+label:has(> input[type="checkbox"]), label:has(> input[type="radio"]) { cursor: pointer; user-select: none; }
+
+select.field {
+  appearance: none; -webkit-appearance: none; cursor: pointer; padding-right: 2.25rem;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%23ff7a00' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m4 6 4 4 4-4'/%3E%3C/svg%3E");
+  background-repeat: no-repeat; background-position: right .7rem center; background-size: 14px;
+}
+select option, select optgroup { background: var(--color-raised); color: var(--color-ink); }
+
+input[type="date"], input[type="time"], input[type="datetime-local"], input[type="month"] { min-height: 2.5rem; cursor: text; }
+input[type="date"]::-webkit-calendar-picker-indicator, input[type="datetime-local"]::-webkit-calendar-picker-indicator, input[type="month"]::-webkit-calendar-picker-indicator,
+input[type="time"]::-webkit-calendar-picker-indicator {
+  cursor: pointer; opacity: .9; width: 16px; height: 16px; padding: 2px; border-radius: 4px; background-repeat: no-repeat; background-position: center; background-size: 16px;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23ff7a00' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='3' y='5' width='18' height='16' rx='2'/%3E%3Cpath d='M16 3v4M8 3v4M3 10h18'/%3E%3C/svg%3E");
+}
+input[type="time"]::-webkit-calendar-picker-indicator {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23ff7a00' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='12' cy='12' r='9'/%3E%3Cpath d='M12 7v5l3 2'/%3E%3C/svg%3E");
+}
+input[type="date"]::-webkit-calendar-picker-indicator:hover, input[type="time"]::-webkit-calendar-picker-indicator:hover,
+input[type="datetime-local"]::-webkit-calendar-picker-indicator:hover { background-color: color-mix(in srgb, var(--color-accent) 15%, transparent); }
+input::-webkit-datetime-edit-fields-wrapper { padding: 0; }
+input::-webkit-datetime-edit-text { color: var(--color-mute); }
+input[type="number"]::-webkit-inner-spin-button, input[type="number"]::-webkit-outer-spin-button { opacity: .35; }
+
+input[type="file"] { font-size: 14px; color: var(--color-mute); }
+input[type="file"]::file-selector-button {
+  margin-right: .75rem; min-height: 2.25rem; padding: 0 1rem; border-radius: .5rem; cursor: pointer; font-weight: 600; font-size: 14px;
+  border: 1px solid var(--color-line); background: var(--color-raised); color: var(--color-ink);
+}
+input[type="file"]::file-selector-button:hover { border-color: var(--color-accent); }
+
+/* Gavetas (details) com a seta da marca */
+details > summary { cursor: pointer; list-style: none; }
+details > summary::-webkit-details-marker { display: none; }
+details > summary:not(.list-none)::before {
+  content: ""; display: inline-block; width: 7px; height: 7px; margin-right: .55rem; vertical-align: .12em;
+  border-right: 2px solid var(--color-accent); border-bottom: 2px solid var(--color-accent); transform: rotate(-45deg); transition: transform .15s;
+}
+details[open] > summary:not(.list-none)::before { transform: rotate(45deg); }
+details > summary.no-arrow::before { display: none; }
+
+::selection { background: color-mix(in srgb, var(--color-accent) 35%, transparent); }
+* { scrollbar-color: color-mix(in srgb, var(--color-mute) 45%, transparent) transparent; }

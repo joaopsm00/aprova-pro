@@ -4,10 +4,11 @@ import { useRouter, useSearchParams } from "next/navigation";
 import Shell from "@/components/Shell";
 import Avatar from "@/components/Avatar";
 import TaskDetail from "@/components/TaskDetail";
+import { Calendar } from "@/components/DateInput";
 import TaskSettings from "@/components/TaskSettings";
 import TaskCalendar, { type CalPost } from "@/components/TaskCalendar";
-import { supabase } from "@/lib/supabase";
-import { fmtDate, fmtTime } from "@/lib/dates";
+import { supabase, getMe } from "@/lib/supabase";
+import { fmtDate, fmtTime, localParts, toIso } from "@/lib/dates";
 import { coverOf, thumb } from "@/lib/drive";
 import { useDrag } from "@/lib/useDrag";
 import {
@@ -46,12 +47,13 @@ function Demandas() {
   const ready = useRef(false);
 
   const load = useCallback(async () => {
-    const { data: u } = await supabase.auth.getUser();
+    const { data: u } = await getMe();
     const [c, g, l, m, cl, t, p] = await Promise.all([
       supabase.from("task_columns").select("id,name,color,position,role,start_kinds").order("position"),
       supabase.from("label_groups").select("id,name,position,exclusive").order("position"),
       supabase.from("labels").select("id,group_id,name,color,position").order("position"),
-      supabase.from("members").select("user_id,email,name").order("created_at"),
+      supabase.from("members").select("*,cargo:cargos(scope)").order("created_at")
+        .then((r) => (r.error ? supabase.from("members").select("*").order("created_at") : r)),
       supabase.from("clients").select("id,name,color,avatar_url").eq("archived", false).order("name"),
       supabase.from("tasks").select(TASK_SELECT).order("position"),
       supabase.from("posts").select("id,client_id,delivery_id,kind,number,title,scheduled_at")
@@ -71,7 +73,10 @@ function Demandas() {
   useEffect(() => {
     if (!b?.me || ready.current) return;
     ready.current = true;
-    setF(loadSaved(`demandas:f:${b.me}`, EMPTY_FILTERS));
+    // designer, editor e filmmaker abrem nas próprias demandas (dá para tirar o filtro)
+    const mine = (b.members.find((m) => m.user_id === b.me) as { role?: string; cargo?: { scope: string } | null } | undefined);
+    const onlyMine = mine?.role !== "owner" && mine?.cargo?.scope === "meu";
+    setF(loadSaved(`demandas:f:${b.me}`, onlyMine ? { ...EMPTY_FILTERS, people: [b.me] } : EMPTY_FILTERS));
     setViews(loadSaved<{ v: SavedView[] }>(`demandas:views:${b.me}`, { v: [] }).v);
     const v = loadSaved<{ v: View }>(`demandas:view:${b.me}`, { v: "quadro" }).v;
     setView(v === "calendario" ? "calendario" : "quadro");
@@ -136,6 +141,23 @@ function Demandas() {
     if (person) await supabase.from("task_assignees").insert({ task_id: data.id, user_id: person });
     await load();
     return data.id as string;
+  };
+  // edição rápida direto no card (responsável, prazo, prioridade)
+  const patchTask = async (t: Task, patch: Partial<Task>) => {
+    if (!b) return;
+    setB({ ...b, tasks: b.tasks.map((x) => (x.id === t.id ? { ...x, ...patch } : x)) });
+    const { error } = await supabase.from("tasks").update(patch).eq("id", t.id);
+    if (error) { setErr("Não deu para salvar. Tente de novo."); load(); }
+  };
+  const toggleWho = async (t: Task, uid: string) => {
+    if (!b) return;
+    const on = t.task_assignees.some((a) => a.user_id === uid);
+    const next = on ? t.task_assignees.filter((a) => a.user_id !== uid) : [...t.task_assignees, { user_id: uid }];
+    setB({ ...b, tasks: b.tasks.map((x) => (x.id === t.id ? { ...x, task_assignees: next } : x)) });
+    const { error } = on
+      ? await supabase.from("task_assignees").delete().eq("task_id", t.id).eq("user_id", uid)
+      : await supabase.from("task_assignees").insert({ task_id: t.id, user_id: uid });
+    if (error) { setErr("Não deu para salvar. Tente de novo."); load(); }
   };
   const moveTo = async (t: Task, col: string) => {
     if (!b || col === t.column_id) return;
@@ -230,7 +252,7 @@ function Demandas() {
       {view === "quadro" && active && (
         <div className="mt-3 grid gap-2 pb-24 sm:hidden">
           {activeList.map((t) => (
-            <Card key={t.id} t={t} b={b} dragging={false} onOpen={() => open(t.id)} onMove={() => setMoving(t)} done={doneCols.has(t.column_id)} />
+            <Card key={t.id} t={t} b={b} dragging={false} onOpen={() => open(t.id)} onMove={() => setMoving(t)} done={doneCols.has(t.column_id)} onPatch={patchTask} onWho={toggleWho} />
           ))}
           {activeList.length === 0 && (
             <p className="rounded-xl border border-dashed border-line p-6 text-center text-sm text-mute">
@@ -240,27 +262,32 @@ function Demandas() {
         </div>
       )}
       {view === "quadro" ? (
-        <div data-board className="-mx-4 mt-6 hidden gap-3 overflow-x-auto px-4 pb-6 sm:flex" style={{ scrollbarWidth: "thin" }}>
+        <div data-board className="mt-6 hidden h-[calc(100vh-250px)] min-h-[440px] gap-3 overflow-x-auto pb-3 sm:flex mx-[calc(50%-50vw)] px-[max(1rem,calc(50vw-36rem))]" style={{ scrollbarWidth: "thin" }}>
           {b.columns.map((c) => {
             const list = shown.filter((t) => t.column_id === c.id).sort(byPosition);
             const over = drag?.over === `col:${c.id}`;
             return (
               <section key={c.id} data-drop={`col:${c.id}`} aria-label={c.name}
-                className={`flex w-[288px] shrink-0 flex-col rounded-2xl border bg-card/60 ${over ? "border-accent" : "border-line"}`}>
-                <header className="flex items-center gap-2 px-3 pb-2 pt-3">
-                  <span className="size-2.5 rounded-full" style={{ background: c.color }} />
-                  <h2 className="min-w-0 flex-1 truncate text-sm font-extrabold">{c.name}</h2>
-                  <span className="num text-xs font-semibold text-mute">{list.length}</span>
-                  <button className="grid size-7 place-items-center rounded-md text-mute hover:bg-paper hover:text-ink" onClick={() => setAdding(c.id)} aria-label={`Nova demanda em ${c.name}`}>+</button>
+                className={`flex h-full w-[272px] shrink-0 flex-col rounded-xl transition-colors ${over ? "ring-2 ring-accent/70" : ""}`}
+                style={{ background: `color-mix(in srgb, ${c.color} 7%, #151210)` }}>
+                <header className="flex items-center gap-2 px-2.5 pb-2 pt-2.5">
+                  <span className="flex min-w-0 items-center gap-1.5 rounded-md px-2 py-1 text-[11px] font-extrabold uppercase tracking-wide text-[#120c06]" style={{ background: c.color }}>
+                    <span className="truncate">{c.name}</span>
+                  </span>
+                  <span className="num text-xs font-bold text-mute">{list.length}</span>
+                  <button className="ml-auto grid size-7 place-items-center rounded-md text-mute hover:bg-white/5 hover:text-ink" onClick={() => setAdding(c.id)} aria-label={`Nova demanda em ${c.name}`}>
+                    <svg viewBox="0 0 24 24" className="size-4" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" aria-hidden><path d="M12 5v14M5 12h14" /></svg>
+                  </button>
                 </header>
-                <div className="flex min-h-24 flex-1 flex-col gap-2 px-2 pb-2">
+                <div className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto px-2 pb-2" style={{ scrollbarWidth: "thin" }}>
                   {adding === c.id && <QuickAdd onDone={(t) => { setAdding(null); if (t) quickAdd(c.id, t); }} />}
                   {list.map((t) => (
-                    <Card key={t.id} t={t} b={b} dragging={drag?.id === t.id} onOpen={() => open(t.id)} handle={start(t.id, t.title)} done={doneCols.has(t.column_id)} />
+                    <Card key={t.id} t={t} b={b} dragging={drag?.id === t.id} onOpen={() => open(t.id)} handle={start(t.id, t.title)} done={doneCols.has(t.column_id)} onPatch={patchTask} onWho={toggleWho} />
                   ))}
-                  {list.length === 0 && adding !== c.id && (
-                    <button className="rounded-xl border border-dashed border-line p-4 text-sm text-mute hover:border-mute/60 hover:text-ink" onClick={() => setAdding(c.id)}>
-                      {n > 0 ? "Nada aqui com esse filtro" : "+ Adicionar demanda"}
+                  {adding !== c.id && (
+                    <button className="flex items-center gap-1.5 rounded-lg px-2 py-2 text-left text-sm font-semibold text-mute hover:bg-white/5 hover:text-ink" onClick={() => setAdding(c.id)}>
+                      <svg viewBox="0 0 24 24" className="size-4" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" aria-hidden><path d="M12 5v14M5 12h14" /></svg>
+                      {list.length === 0 && n > 0 ? "Nada aqui com esse filtro" : "Nova demanda"}
                     </button>
                   )}
                 </div>
@@ -346,9 +373,19 @@ function ActiveChips({ b, f, setF }: { b: Board; f: Filters; setF: (f: Filters) 
   );
 }
 
-function Card({ t, b, onOpen, handle, onMove, dragging, done }: {
+type Pop = { kind: "who" | "due" | "prio"; x: number; y: number } | null;
+
+function Card({ t, b, onOpen, handle, onMove, dragging, done, onPatch, onWho }: {
   t: Task; b: Board; onOpen: () => void; handle?: (e: React.PointerEvent) => void; onMove?: () => void; dragging: boolean; done: boolean;
+  onPatch: (t: Task, patch: Partial<Task>) => void; onWho: (t: Task, uid: string) => void;
 }) {
+  const [pop, setPop] = useState<Pop>(null);
+  const openPop = (kind: "who" | "due" | "prio") => (e: React.MouseEvent) => {
+    e.stopPropagation();
+    const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
+    setPop(pop?.kind === kind ? null : { kind, x: Math.min(r.left, window.innerWidth - 248), y: r.bottom + 6 });
+  };
+  const ctl = "flex shrink-0 items-center gap-1 rounded-md px-1 py-0.5 transition hover:bg-white/10 hover:text-ink";
   const client = b.clients.find((c) => c.id === t.client_id);
   const labels = t.task_labels.map((l) => b.labels.find((x) => x.id === l.label_id)).filter(Boolean) as Label[];
   const who = t.task_assignees.map((a) => b.members.find((m) => m.user_id === a.user_id)).filter(Boolean) as Member[];
@@ -358,45 +395,110 @@ function Card({ t, b, onOpen, handle, onMove, dragging, done }: {
   const cover = t.post ? coverOf(t.post) : null;
   const inClient = b.columns.find((c) => c.id === t.column_id)?.role === "cliente";
   const chip = t.post && (t.post.approval !== "pendente" || inClient) ? APPROVAL_CHIP[t.post.approval] : null;
+  const parent = t.parent_id ? b.tasks.find((x) => x.id === t.parent_id) : null;
   return (
-    <article data-card={t.id} className={`group relative rounded-xl border border-line bg-raised transition ${dragging ? "opacity-40" : "hover:border-mute/60"}`}>
-      <button className="flex w-full gap-3 p-3 pr-11 text-left" onClick={onOpen}>
-        {cover && <span className="h-[72px] w-14 shrink-0 overflow-hidden rounded-md bg-paper"><img src={thumb(cover, 160)} alt="" loading="lazy" className="size-full object-cover" referrerPolicy="no-referrer" /></span>}
-        <span className="block min-w-0 flex-1">
-        {chip && <span className={`chip mb-1.5 ${chip.cls}`}>{chip.text}</span>}
-        {t.parent_id && (() => { const pt = b.tasks.find((x) => x.id === t.parent_id); return pt ? <span className="mb-1 block truncate text-xs font-semibold text-mute">↳ {pt.title}</span> : null; })()}
-        {labels.length > 0 && (
-          <span className="mb-2 flex flex-wrap gap-1">
-            {labels.map((l) => <span key={l.id} className="rounded px-1.5 py-0.5 text-[11px] font-bold leading-none" style={{ background: l.color + "26", color: l.color }}>{l.name}</span>)}
-          </span>
-        )}
-        <span className={`block text-[15px] font-semibold leading-snug ${done ? "text-mute line-through decoration-mute/50" : ""}`}>
-          {t.priority >= 2 && <span className={`mr-1 ${PRIORITIES[t.priority].cls}`} title={`Prioridade ${PRIORITIES[t.priority].label}`}>{t.priority === 3 ? "‼" : "!"}</span>}
-          {t.title}
-        </span>
-        <span className="mt-2.5 flex flex-wrap items-center gap-x-2 gap-y-1.5 text-xs text-mute">
-          {client && <span className="flex min-w-[5.5rem] max-w-full flex-1 items-center gap-1.5"><Avatar name={client.name} color={client.color} url={client.avatar_url} className="size-4 text-[9px]" /><span className="truncate">{client.name}</span></span>}
-          {t.due_at && (
-            <span className={`num shrink-0 rounded px-1.5 py-0.5 font-semibold ${late ? "bg-bad/15 text-bad" : "bg-paper"}`}>
-              {fmtDate(t.due_at)}{t.due_has_time ? ` ${fmtTime(t.due_at)}` : ""}
+    <article data-card={t.id} className={`group relative shrink-0 overflow-hidden rounded-lg border border-white/5 bg-[#221e1b] shadow-sm shadow-black/40 transition ${dragging ? "opacity-40" : "hover:border-white/15 hover:bg-[#26221e]"}`}>
+      <div role="button" tabIndex={0} className="block w-full cursor-pointer text-left" onClick={onOpen} onKeyDown={(e) => { if (e.key === "Enter") onOpen(); }}>
+        {cover && <span className="block h-28 w-full overflow-hidden bg-paper"><img src={thumb(cover, 400)} alt="" loading="lazy" className="size-full object-cover" referrerPolicy="no-referrer" /></span>}
+        <span className="block p-3 pr-9">
+          {parent && <span className="mb-1 block truncate text-[11px] font-semibold text-mute">↳ {parent.title}</span>}
+          <span className={`block text-sm font-semibold leading-snug ${done ? "text-mute line-through decoration-mute/50" : "text-ink"}`}>{t.title}</span>
+          {client && (
+            <span className="mt-1.5 flex min-w-0 items-center gap-1.5 text-xs text-mute">
+              <Avatar name={client.name} color={client.color} url={client.avatar_url} className="size-4 text-[9px]" /><span className="truncate">{client.name}</span>
             </span>
           )}
-          {ck.length > 0 && <span className={`num shrink-0 ${ckDone === ck.length ? "text-ok" : ""}`}>☑ {ckDone}/{ck.length}</span>}
-          <span className="ml-auto flex shrink-0 -space-x-1.5">
-            {who.slice(0, 3).map((m) => (
-              <span key={m.user_id} title={memberName(m)} className="grid size-6 place-items-center rounded-full border-2 border-raised bg-[#3a332c] text-[10px] font-bold text-ink">{initials(memberName(m))}</span>
-            ))}
+          {(labels.length > 0 || chip) && (
+            <span className="mt-2 flex flex-wrap gap-1">
+              {chip && <span className={`chip ${chip.cls}`}>{chip.text}</span>}
+              {labels.map((l) => <span key={l.id} className="rounded px-1.5 py-0.5 text-[10px] font-bold leading-none" style={{ background: l.color + "26", color: l.color }}>{l.name}</span>)}
+            </span>
+          )}
+          <span className="mt-2.5 flex items-center gap-1 text-xs text-mute">
+            <button type="button" className={`${ctl} -ml-1`} onClick={openPop("who")} aria-label="Responsáveis" title="Responsáveis">
+              <span className="flex -space-x-1.5">
+                {who.length ? who.slice(0, 3).map((m) => (
+                  <span key={m.user_id} title={memberName(m)} className="grid size-6 place-items-center rounded-full border-2 border-[#221e1b] bg-gradient-to-br from-accent to-accent2 text-[10px] font-extrabold text-[#1a0d00]">{initials(memberName(m))}</span>
+                )) : (
+                  <span className="grid size-6 place-items-center rounded-full border border-dashed border-mute/50">
+                    <svg viewBox="0 0 24 24" className="size-3" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden><circle cx="12" cy="8" r="4" /><path d="M4 21a8 8 0 0 1 16 0" /></svg>
+                  </span>
+                )}
+              </span>
+            </button>
+            <button type="button" className={`${ctl} num font-semibold ${late ? "text-bad" : ""}`} onClick={openPop("due")} aria-label="Prazo" title="Prazo">
+              <svg viewBox="0 0 24 24" className="size-3.5" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden><rect x="3" y="5" width="18" height="16" rx="2" /><path d="M16 3v4M8 3v4M3 10h18" /></svg>
+              {t.due_at ? <>{fmtDate(t.due_at)}{t.due_has_time ? ` ${fmtTime(t.due_at)}` : ""}</> : null}
+            </button>
+            <button type="button" className={`${ctl} ${t.priority >= 2 ? PRIORITIES[t.priority].cls : "opacity-60"}`} onClick={openPop("prio")} aria-label="Prioridade" title={`Prioridade ${PRIORITIES[t.priority]?.label || ""}`}>
+              <svg viewBox="0 0 24 24" className="size-3.5" fill={t.priority >= 2 ? "currentColor" : "none"} stroke="currentColor" strokeWidth="2" strokeLinejoin="round" aria-hidden><path d="M5 21V4h11l-1.5 4L16 12H7" /></svg>
+            </button>
+            {ck.length > 0 && (
+              <span className={`num ml-auto flex shrink-0 items-center gap-1 ${ckDone === ck.length ? "text-ok" : ""}`} title="Checklist">
+                <svg viewBox="0 0 24 24" className="size-3.5" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden><path d="m9 11 3 3L22 4M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11" /></svg>
+                {ckDone}/{ck.length}
+              </span>
+            )}
           </span>
         </span>
-        </span>
-      </button>
+      </div>
+      {pop && (
+        <>
+          <div className="fixed inset-0 z-[60]" onClick={(e) => { e.stopPropagation(); setPop(null); }} />
+          <div className={`fixed z-[61] ${pop.kind === "due" ? "w-72" : "w-60"} rounded-xl border border-line bg-card p-1.5 shadow-2xl shadow-black/70`} style={{ left: Math.min(pop.x, window.innerWidth - 296), top: Math.max(8, Math.min(pop.y, window.innerHeight - (pop.kind === "due" ? 470 : 280))) }} onClick={(e) => e.stopPropagation()}>
+            {pop.kind === "who" && (
+              <div className="grid max-h-64 gap-0.5 overflow-y-auto">
+                <p className="px-2 pb-1 pt-1 text-[11px] font-bold uppercase tracking-wide text-mute">Responsáveis</p>
+                {b.members.map((m) => {
+                  const on = t.task_assignees.some((a) => a.user_id === m.user_id);
+                  return (
+                    <button key={m.user_id} className="flex items-center gap-2 rounded-lg px-2 py-1.5 text-left text-sm hover:bg-paper" onClick={() => onWho(t, m.user_id)}>
+                      <span className="grid size-6 shrink-0 place-items-center rounded-full bg-gradient-to-br from-accent to-accent2 text-[10px] font-extrabold text-[#1a0d00]">{initials(memberName(m))}</span>
+                      <span className="min-w-0 flex-1 truncate">{memberName(m)}{m.user_id === b.me ? " (você)" : ""}</span>
+                      {on && <svg viewBox="0 0 24 24" className="size-4 text-accent" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" aria-hidden><path d="m5 12 5 5L20 7" /></svg>}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+            {pop.kind === "due" && (() => {
+              const d = localParts(t.due_at);
+              const set = (date: string | null) => { onPatch(t, { due_at: date ? toIso(date, t.due_has_time && d.time ? d.time : "12:00") : null, due_has_time: !!date && t.due_has_time }); setPop(null); };
+              const today = new Date(); const iso = (n: number) => { const x = new Date(today); x.setDate(x.getDate() + n); return x.toLocaleDateString("en-CA", { timeZone: "America/Sao_Paulo" }); };
+              const mon = (() => { const x = new Date(today); x.setDate(x.getDate() + ((8 - x.getDay()) % 7 || 7)); return x.toLocaleDateString("en-CA", { timeZone: "America/Sao_Paulo" }); })();
+              return (
+                <div className="grid gap-0.5">
+                  <p className="px-2 pb-1 pt-1 text-[11px] font-bold uppercase tracking-wide text-mute">Prazo</p>
+                  {[["Hoje", iso(0)], ["Amanhã", iso(1)], ["Próxima segunda", mon], ["Daqui a 1 semana", iso(7)]].map(([l, v]) => (
+                    <button key={l} className="rounded-lg px-2 py-1.5 text-left text-sm hover:bg-paper" onClick={() => set(v)}>{l}</button>
+                  ))}
+                  <div className="mt-1 border-t border-line px-1 pt-2"><Calendar value={d.date} onPick={(v) => set(v)} /></div>
+                  {t.due_at && <button className="mt-0.5 rounded-lg px-2 py-1.5 text-left text-sm text-bad hover:bg-bad/10" onClick={() => set(null)}>Tirar prazo</button>}
+                </div>
+              );
+            })()}
+            {pop.kind === "prio" && (
+              <div className="grid gap-0.5">
+                <p className="px-2 pb-1 pt-1 text-[11px] font-bold uppercase tracking-wide text-mute">Prioridade</p>
+                {[...PRIORITIES].reverse().map((p) => (
+                  <button key={p.v} className={`flex items-center gap-2 rounded-lg px-2 py-1.5 text-left text-sm font-semibold hover:bg-paper ${p.cls}`} onClick={() => { onPatch(t, { priority: p.v }); setPop(null); }}>
+                    <svg viewBox="0 0 24 24" className="size-4" fill="currentColor" aria-hidden><path d="M5 21V4h11l-1.5 4L16 12H7v9z" /></svg>
+                    {p.label}
+                    {t.priority === p.v && <svg viewBox="0 0 24 24" className="ml-auto size-4 text-accent" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" aria-hidden><path d="m5 12 5 5L20 7" /></svg>}
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+        </>
+      )}
       {onMove ? (
         <button onClick={onMove} aria-label={`Mover ${t.title}`}
           className="absolute right-1 top-1 grid size-10 place-items-center rounded-lg text-mute active:bg-paper">
           <svg viewBox="0 0 24 24" className="size-5" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6" /></svg>
         </button>
       ) : handle && <span onPointerDown={handle} role="button" aria-label={`Arrastar ${t.title}`} title="Arrastar"
-        className="absolute right-1 top-1 grid size-8 cursor-grab touch-none place-items-center rounded-md text-mute/70 hover:bg-paper hover:text-ink active:cursor-grabbing">
+        className={`absolute right-1 top-1.5 ${cover ? "bg-black/50 text-white" : ""} grid size-7 cursor-grab touch-none place-items-center rounded-md text-mute/60 opacity-0 transition group-hover:opacity-100 hover:bg-white/5 hover:text-ink focus:opacity-100 active:cursor-grabbing`}>
         <svg viewBox="0 0 24 24" className="size-4" fill="currentColor" aria-hidden="true"><circle cx="9" cy="6" r="1.6" /><circle cx="15" cy="6" r="1.6" /><circle cx="9" cy="12" r="1.6" /><circle cx="15" cy="12" r="1.6" /><circle cx="9" cy="18" r="1.6" /><circle cx="15" cy="18" r="1.6" /></svg>
       </span>}
     </article>

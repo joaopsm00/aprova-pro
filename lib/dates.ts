@@ -82,3 +82,19 @@ export function relTime(iso: string) {
   if (dayKey(iso) === dayKey(new Date().toISOString())) return `hoje ${t}`;
   return `${fmtDate(iso)} ${t}`;
 }
+
+/** Leva o dia do mês de um post para outro mês, sem passar do último dia. */
+export function dayInMonth(year: number, month0: number, day: number) {
+  const last = new Date(Date.UTC(year, month0 + 1, 0)).getUTCDate();
+  return `${year}-${String(month0 + 1).padStart(2, "0")}-${String(Math.min(day, last)).padStart(2, "0")}`;
+}
+
+
+/** "Janeiro 2027" → { y: 2027, m0: 0 }. Sem mês reconhecível, null. */
+export function monthOfTitle(title: string): { y: number; m0: number } | null {
+  const t = title.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
+  const m0 = MONTHS.findIndex((m) => t.includes(m.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase()));
+  const y = t.match(/\b(20\d\d)\b/);
+  if (m0 < 0) return null;
+  return { y: y ? +y[1] : new Date().getFullYear(), m0 };
+}

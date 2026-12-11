@@ -31,6 +31,7 @@ function Dashboard() {
   const [posts, setPosts] = useState<Row[]>([]);
   const [dels, setDels] = useState<Del[]>([]);
   const [events, setEvents] = useState<Ev[]>([]);
+  const [ops, setOps] = useState<{ plans: number; doing: number; late: number; failed: number; published: number } | null>(null);
   const [adding, setAdding] = useState(false);
   const [q, setQ] = useState("");
   const [showArch, setShowArch] = useState(false);
@@ -46,6 +47,20 @@ function Dashboard() {
       supabase.from("client_events").select("*").gte("created_at", new Date(Date.now() - 14 * 86400000).toISOString()).order("created_at", { ascending: false }).limit(12),
     ]);
     setEvents((ev.data as Ev[]) || []);
+    // operação: cronogramas com o cliente, demandas em andamento e atrasadas, publicações dos últimos 30 dias
+    const since = new Date(Date.now() - 30 * 86400000).toISOString();
+    const [pl, tk, cols, fl, pb] = await Promise.all([
+      supabase.from("deliveries").select("id", { count: "exact", head: true }).eq("plan_status", "enviado"),
+      supabase.from("tasks").select("column_id,due_at,due_has_time,completed_at").is("completed_at", null),
+      supabase.from("task_columns").select("id,role"),
+      supabase.from("posts").select("id", { count: "exact", head: true }).not("publish_error", "is", null).eq("posted", false),
+      supabase.from("posts").select("id", { count: "exact", head: true }).gte("published_at", since),
+    ]);
+    const done = new Set(((cols.data as { id: string; role: string | null }[]) || []).filter((c) => c.role === "concluido").map((c) => c.id));
+    const open = ((tk.data as { column_id: string; due_at: string | null; due_has_time: boolean }[]) || []).filter((t) => !done.has(t.column_id));
+    const nowIso = new Date().toISOString(), todayK = todayKey();
+    const late = open.filter((t) => t.due_at && (t.due_has_time ? t.due_at < nowIso : dayKey(t.due_at) < todayK)).length;
+    setOps({ plans: pl.count || 0, doing: open.length, late, failed: fl.count || 0, published: pb.count || 0 });
     setRows((o.data as Overview[]) || []);
     setPosts((p.data as Row[]) || []);
     setDels((d.data as Del[]) || []);
@@ -131,6 +146,16 @@ function Dashboard() {
             <Kpi value={waiting} label={waiting === 1 ? "entrega aguardando aprovação" : "entregas aguardando aprovação"} tone={waiting ? "warn" : undefined} />
             <Kpi value={drafts} label={drafts === 1 ? "rascunho em andamento" : "rascunhos em andamento"} />
           </div>
+
+          {ops && (
+            <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-5">
+              <MiniKpi href="/calendario" value={ops.plans} label="cronogramas com o cliente" tone={ops.plans ? "warn" : undefined} />
+              <MiniKpi href="/demandas" value={ops.doing} label="demandas em andamento" />
+              <MiniKpi href="/demandas" value={ops.late} label="demandas atrasadas" tone={ops.late ? "bad" : undefined} />
+              <MiniKpi href="/calendario" value={ops.failed} label="falhas de publicação" tone={ops.failed ? "bad" : undefined} />
+              <MiniKpi href="/calendario" value={ops.published} label="publicados em 30 dias" />
+            </div>
+          )}
 
           <div className="mt-4"><FirstPassCard clients={active} /></div>
 
@@ -233,6 +258,16 @@ function Dashboard() {
       )}
       {adding && <NewClient onClose={() => setAdding(false)} onDone={load} />}
     </>
+  );
+}
+
+function MiniKpi({ value, label, tone, href }: { value: number; label: string; tone?: "bad" | "warn"; href: string }) {
+  const c = tone === "bad" ? "text-bad" : tone === "warn" ? "text-warn" : "text-ink";
+  return (
+    <Link href={href} className="card flex items-baseline gap-2 px-4 py-3 hover:border-mute">
+      <span className={`num text-xl font-extrabold ${c}`}>{value}</span>
+      <span className="text-xs leading-snug text-mute">{label}</span>
+    </Link>
   );
 }
 

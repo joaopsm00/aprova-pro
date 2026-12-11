@@ -42,7 +42,7 @@ export type Board = {
 };
 
 export const TASK_SELECT =
-  "id,column_id,client_id,post_id,delivery_id,parent_id,title,description,priority,due_at,due_has_time,position,created_at,completed_at,task_assignees(user_id),task_labels(label_id),task_checklist(id,done),post:posts(kind,number,cover_id,video_id,media,approval,approval_note,delivery_id,scheduled_at)";
+  "id,column_id,client_id,post_id,delivery_id,parent_id,title,description,priority,due_at,due_has_time,position,created_at,completed_at,task_assignees(user_id),task_labels(label_id),task_checklist(id,done),post:posts!tasks_post_id_fkey(kind,number,cover_id,video_id,media,approval,approval_note,delivery_id,scheduled_at)";
 
 export const PRIORITIES = [
   { v: 0, label: "Baixa", cls: "text-mute" },

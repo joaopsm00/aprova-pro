@@ -17,6 +17,11 @@ export type Client = {
   notes: string | null;
   archived: boolean;
   profile_sim?: import("./simulador").ProfileSim | null; // Simulador de Perfil (cabeçalho manual + ordem visual)
+  plan_approval?: boolean;
+  max_rounds?: number | null; // limite de rodadas de ajuste (vazio = padrão da agência)
+  filmmaker_id?: string | null; // equipe fixa do cliente: as tarefas novas já nascem com eles
+  editor_id?: string | null;
+  designer_id?: string | null;
 };
 
 export type Overview = Client & {
@@ -44,6 +49,12 @@ export type Post = {
   posted: boolean;
   approval: "pendente" | "aprovado" | "ajuste";
   approval_note: string | null;
+  plan_approval?: "pendente" | "aprovado" | "ajuste";
+  plan_note?: string | null;
+  plan_at?: string | null;
+  changed_after_approval?: boolean; // conteúdo mudou depois que o cliente aprovou
+  adjust_count?: number;
+  script?: string | null; // roteiro (cenas, texto falado, referências), aprovado no cronograma
   pins?: string[];
   auto_publish?: boolean;
   publishing_at?: string | null;
@@ -67,6 +78,20 @@ export type Delivery = {
   sent_at: string | null;
   approved_at?: string | null;
   approved_by?: string | null;
+  plan_status?: "rascunho" | "enviado" | "aprovado" | "dispensado";
+  plan_sent_at?: string | null;
+  plan_approved_at?: string | null;
+  plan_approved_by?: string | null;
 };
 
-export type Agency = { id: number; name: string; logo_url: string | null; accent: string; reminders: string };
+export type Agency = { id: number; name: string; logo_url: string | null; accent: string; reminders: string; max_rounds?: number | null; whatsapp?: string | null };
+
+/** Uma decisão no histórico do post (cronograma ou aprovação final), com a versão analisada. */
+export type Review = {
+  id: string; post_id: string; stage: "plano" | "final"; decision: "aprovado" | "ajuste" | "pendente" | "reenviado";
+  note: string | null; round: number; who: string | null; by_team: boolean; created_at: string;
+  snapshot: { title?: string | null; caption?: string | null; script?: string | null; scheduled_at?: string | null; cover_id?: string | null; video_id?: string | null; media?: { id: string }[] };
+};
+
+/** Usuário logado sem ir ao servidor (lê a sessão guardada). Mesmo formato de auth.getUser(). */
+export const getMe = async () => ({ data: { user: (await supabase.auth.getSession()).data.session?.user ?? null } });
