@@ -28,7 +28,7 @@ const label = (p: P) => (p.kind === "reels" ? "Assista" : "Veja");
 
 // Apresentação da entrega para o cliente. Usada em /p/<token> (link de uma entrega)
 // e em /<slug> (link fixo do cliente), que passa o seletor de meses em `switcher`.
-export default function Presentation({ token, switcher }: { token: string; switcher?: ReactNode }) {
+export default function Presentation({ token, switcher, actions }: { token: string; switcher?: ReactNode; actions?: ReactNode }) {
   const [data, setData] = useState<Data | null | undefined>(undefined);
   const [tab, setTab] = useState<"cronograma" | "perfil">("cronograma");
   const [sim, setSim] = useState<SimData | null | undefined>(undefined);
@@ -134,7 +134,8 @@ export default function Presentation({ token, switcher }: { token: string; switc
               {tab === t && <span className="absolute inset-x-0 -bottom-px h-0.5 rounded-full bg-accent" />}
             </button>
           ))}
-          {!team && name && <button className="ml-auto shrink-0 whitespace-nowrap text-xs text-mute hover:text-ink" onClick={() => saveName("")}>Olá, <b className="text-ink">{name}</b> · trocar</button>}
+          {actions && <span className="ml-auto flex shrink-0 items-center">{actions}</span>}
+          {!team && name && <button className={actions ? "shrink-0 whitespace-nowrap text-xs text-mute hover:text-ink" : "ml-auto shrink-0 whitespace-nowrap text-xs text-mute hover:text-ink"} onClick={() => saveName("")}>Olá, <b className="text-ink">{name}</b> · trocar</button>}
         </div>
       </nav>
 
