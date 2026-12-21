@@ -5,6 +5,7 @@ import Shell, { eventText } from "@/components/Shell";
 import ConnectInstagram from "@/components/ConnectInstagram";
 import Avatar from "@/components/Avatar";
 import FirstPassCard from "@/components/FirstPassCard";
+import { clientPath } from "@/lib/clientPath";
 import { supabase, type Overview, type Post, type Delivery } from "@/lib/supabase";
 import { WEEKDAYS, addDays, dayKey, daysFrom, ddmm, fmtDate, fmtTime, relDays, relTime, weekdayOf } from "@/lib/dates";
 import { KIND_LABEL, coverOf, thumb } from "@/lib/drive";
@@ -38,15 +39,17 @@ function Dashboard() {
   const load = async () => {
     const from = new Date(Date.now() - 45 * 86400000).toISOString();
     const to = new Date(Date.now() + 21 * 86400000).toISOString();
-    const [o, p, d, ev] = await Promise.all([
+    const [o, p, d, ev, sl] = await Promise.all([
       supabase.from("client_overview").select("*"),
       supabase.from("posts").select("id,client_id,delivery_id,kind,number,title,scheduled_at,cover_id,video_id,media,posted,approval,approval_note")
         .gte("scheduled_at", from).lte("scheduled_at", to).order("scheduled_at"),
       supabase.from("deliveries").select("id,client_id,status,title,sent_at"),
       supabase.from("client_events").select("*").gte("created_at", new Date(Date.now() - 14 * 86400000).toISOString()).order("created_at", { ascending: false }).limit(12),
+      supabase.from("clients").select("id,slug"), // slug para o endereço /clientes/<slug>
     ]);
+    const slugOf = Object.fromEntries(((sl.data as { id: string; slug: string }[]) || []).map((c) => [c.id, c.slug]));
     setEvents((ev.data as Ev[]) || []);
-    setRows((o.data as Overview[]) || []);
+    setRows(((o.data as Overview[]) || []).map((r) => ({ ...r, slug: r.slug || slugOf[r.id] })));
     setPosts((p.data as Row[]) || []);
     setDels((d.data as Del[]) || []);
   };
@@ -94,7 +97,7 @@ function Dashboard() {
   dels.filter((d) => d.status === "enviado" && d.sent_at && activeIds.has(d.client_id) && nowMs - new Date(d.sent_at).getTime() > 48 * 3600000)
     .forEach((d) => alerts.push({ key: "appr" + d.id, tone: "warn", href: `/entregas/${d.id}`,
       text: `${clientById[d.client_id]?.name}: ${d.title} sem resposta`, sub: `Enviada ${relDays(d.sent_at)}. Pela regra das 48h, segue a programação` }));
-  active.filter((r) => health(r).tone === "bad").forEach((r) => alerts.push({ key: "cli" + r.id, tone: "bad", href: `/clientes/${r.id}`,
+  active.filter((r) => health(r).tone === "bad").forEach((r) => alerts.push({ key: "cli" + r.id, tone: "bad", href: clientPath(r),
     text: `${r.name}: ${health(r).text.toLowerCase()}`, sub: "Hora de montar a próxima entrega" }));
 
   const list = (rows || [])
@@ -254,7 +257,7 @@ function ClientCard({ o, posts, today, draft }: { o: Overview; posts: Row[]; tod
   const strip = Array.from({ length: 14 }, (_, i) => addDays(today, i));
   const byDay = new Set(posts.map((p) => dayKey(p.scheduled_at!)));
   return (
-    <Link href={`/clientes/${o.id}`} className="card group flex flex-col p-5 transition-colors hover:border-mute/50 hover:bg-raised">
+    <Link href={clientPath(o)} className="card group flex flex-col p-5 transition-colors hover:border-mute/50 hover:bg-raised">
       <div className="flex items-center gap-3">
         <Avatar name={o.name} color={o.color} url={o.avatar_url} />
         <span className="min-w-0 flex-1">
