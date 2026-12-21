@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { Mark } from "@/components/Logo";
 import Presentation from "@/components/Presentation";
 import { supabase } from "@/lib/supabase";
+import { monthKey as toKey } from "@/lib/mes";
 
 // Link fixo do cliente: aprovapost.app/<slug>. Sempre o mesmo endereço; abre a entrega
 // que está esperando aprovação (ou a mais recente) e deixa trocar de mês.
@@ -78,6 +79,3 @@ export default function ClientLink() {
   return <Presentation token={token!} switcher={switcher} />;
 }
 
-function toKey(t: string) {
-  return t.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
-}
