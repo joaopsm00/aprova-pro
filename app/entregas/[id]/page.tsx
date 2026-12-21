@@ -60,8 +60,14 @@ function Editor() {
   }, [id]);
 
   const saveDelivery = async (patch: Partial<Delivery>) => {
+    const wasDraft = d?.status === "rascunho";
     setD((x) => (x ? { ...x, ...patch } : x));
-    await supabase.from("deliveries").update({ ...patch, updated_at: new Date().toISOString() }).eq("id", id);
+    const { error } = await supabase.from("deliveries").update({ ...patch, updated_at: new Date().toISOString() }).eq("id", id);
+    // saiu do rascunho: avisa no celular quem ativou os avisos no link do cliente
+    if (!error && wasDraft && patch.status && patch.status !== "rascunho") {
+      const { data: s } = await supabase.auth.getSession();
+      fetch("/api/push/notify", { method: "POST", headers: { "content-type": "application/json", authorization: `Bearer ${s.session?.access_token || ""}` }, body: JSON.stringify({ delivery: id }) }).catch(() => {});
+    }
   };
 
   // Junta todas as mudanças pendentes e grava; salva sozinho após 1,5 s ou no botão Salvar

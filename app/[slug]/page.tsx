@@ -3,6 +3,7 @@ import { useParams } from "next/navigation";
 import { useEffect, useState } from "react";
 import { Mark } from "@/components/Logo";
 import Presentation from "@/components/Presentation";
+import NotifyButton from "@/components/NotifyButton";
 import { supabase } from "@/lib/supabase";
 import { monthKey as toKey } from "@/lib/mes";
 
@@ -22,6 +23,19 @@ export default function ClientLink() {
   const slug = decodeURIComponent(raw || "").toLowerCase();
   const [portal, setPortal] = useState<Portal | null | undefined>(undefined);
   const [token, setToken] = useState<string | null>(null);
+
+  // "Adicionar à Tela de Início" abre este cliente (e no iPhone libera os avisos)
+  useEffect(() => {
+    if (!SLUG.test(slug)) return;
+    const tags = [
+      Object.assign(document.createElement("link"), { rel: "manifest", href: `/api/manifest/${slug}` }),
+      Object.assign(document.createElement("link"), { rel: "apple-touch-icon", href: "/apple-touch-icon.png" }),
+      Object.assign(document.createElement("meta"), { name: "apple-mobile-web-app-capable", content: "yes" }),
+      Object.assign(document.createElement("meta"), { name: "apple-mobile-web-app-status-bar-style", content: "black-translucent" }),
+    ];
+    tags.forEach((t) => document.head.appendChild(t));
+    return () => tags.forEach((t) => t.remove());
+  }, [slug]);
 
   useEffect(() => {
     if (!SLUG.test(slug)) { setPortal(null); return; }
@@ -53,7 +67,7 @@ export default function ClientLink() {
       </div>
     );
   }
-  if (portal && !portal.deliveries.length) return <Waiting client={portal.client} />;
+  if (portal && !portal.deliveries.length) return <Waiting client={portal.client} slug={slug} />;
   if (portal === null) {
     return (
       <div className="app-dark grid min-h-screen place-items-center p-6 text-center">
@@ -80,7 +94,7 @@ export default function ClientLink() {
     </label>
   ) : undefined;
 
-  return <Presentation token={token!} switcher={switcher} />;
+  return <Presentation token={token!} switcher={switcher} actions={<NotifyButton slug={slug} variant="small" />} />;
 }
 
 
@@ -92,7 +106,7 @@ const STEPS = [
   { t: "Sua aprovação", d: "Você vê cada post como vai ficar no feed e aprova por aqui." },
 ];
 
-function Waiting({ client }: { client: Portal["client"] }) {
+function Waiting({ client, slug }: { client: Portal["client"]; slug: string }) {
   const handle = client.handle?.replace(/^@/, "");
   useEffect(() => { document.title = client.name; }, [client.name]);
   return (
@@ -120,7 +134,9 @@ function Waiting({ client }: { client: Portal["client"] }) {
             Ainda não há nada para aprovar. Quando o planejamento estiver pronto, ele aparece aqui, neste mesmo link.
           </p>
 
-          <ol className="mt-10 grid max-w-lg gap-0">
+          <div className="mt-8"><NotifyButton slug={slug} /></div>
+
+          <ol className="mt-12 grid max-w-lg gap-0">
             {STEPS.map((st, i) => {
               const now = i === 0;
               return (
