@@ -16,6 +16,7 @@ export type Client = {
   avatar_url: string | null;
   notes: string | null;
   archived: boolean;
+  slug?: string; // link fixo do cliente: aprovapost.app/<slug>
   profile_sim?: import("./simulador").ProfileSim | null; // Simulador de Perfil (cabeçalho manual + ordem visual)
 };
 
