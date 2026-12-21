@@ -102,9 +102,15 @@ export default function ClientLink() {
    Mostra o "feed em preparo" (sem nenhum conteúdo real) e as etapas até a aprovação. */
 const STEPS = [
   { t: "Planejamento", d: "Ideias, roteiros e calendário do mês." },
-  { t: "Produção", d: "Gravação, edição e artes." },
+  { t: "Produção", d: "Gravação, edição e artes do mês." },
   { t: "Sua aprovação", d: "Você vê cada post como vai ficar no feed e aprova por aqui." },
 ];
+
+const NOW = 1; // planejamento pronto; os conteúdos estão em produção
+
+const Check = () => (
+  <svg viewBox="0 0 24 24" className="size-3" fill="none" stroke="currentColor" strokeWidth="3.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5" /></svg>
+);
 
 function Waiting({ client, slug }: { client: Portal["client"]; slug: string }) {
   const handle = client.handle?.replace(/^@/, "");
@@ -131,20 +137,20 @@ function Waiting({ client, slug }: { client: Portal["client"]; slug: string }) {
             Seu próximo feed<br /><span className="whitespace-nowrap text-accent">está nascendo.</span>
           </h1>
           <p className="mt-5 max-w-lg text-[clamp(16px,1.8vw,19px)] leading-relaxed text-ink/85">
-            Ainda não há nada para aprovar. Quando o planejamento estiver pronto, ele aparece aqui, neste mesmo link.
+            O planejamento está pronto e os conteúdos estão em produção. Quando ficarem prontos para aprovar, eles aparecem aqui, neste mesmo link.
           </p>
 
           <div className="mt-8"><NotifyButton slug={slug} /></div>
 
           <ol className="mt-12 grid max-w-lg gap-0">
             {STEPS.map((st, i) => {
-              const now = i === 0;
+              const done = i < NOW, now = i === NOW;
               return (
                 <li key={st.t} className="relative flex gap-4 pb-6 last:pb-0">
                   {i < STEPS.length - 1 && <span aria-hidden="true" className="absolute left-[11px] top-7 h-[calc(100%-22px)] w-px bg-line" />}
-                  <span className={`relative grid size-[23px] shrink-0 place-items-center rounded-full border-2 text-[11px] font-extrabold ${now ? "border-accent bg-accent text-[#120c06]" : "border-line text-mute"}`}>{i + 1}</span>
+                  <span className={`relative grid size-[23px] shrink-0 place-items-center rounded-full border-2 text-[11px] font-extrabold ${done ? "border-ok bg-ok text-[#0b1a12]" : now ? "border-accent bg-accent text-[#120c06]" : "border-line text-mute"}`}>{done ? <Check /> : i + 1}</span>
                   <div className="-mt-0.5">
-                    <p className={`text-[15px] font-bold ${now ? "text-ink" : "text-mute"}`}>{st.t}{now && <span className="ml-2 text-xs font-semibold text-accent">agora</span>}</p>
+                    <p className={`text-[15px] font-bold ${now || done ? "text-ink" : "text-mute"}`}>{st.t}{now && <span className="ml-2 text-xs font-semibold text-accent">agora</span>}{done && <span className="ml-2 text-xs font-semibold text-ok">pronto</span>}</p>
                     <p className="mt-0.5 text-sm text-mute">{st.d}</p>
                   </div>
                 </li>
