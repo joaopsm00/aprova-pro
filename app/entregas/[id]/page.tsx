@@ -1,5 +1,6 @@
 "use client";
 import Link from "next/link";
+import { clientPath } from "@/lib/clientPath";
 import { useParams, useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
 import Shell, { eventText } from "@/components/Shell";
@@ -300,14 +301,14 @@ function Editor() {
       setPublishingId(null); setPublishPhase(null);
     }
   };
-  const delDelivery = async () => { await supabase.from("deliveries").delete().eq("id", id); router.replace(`/clientes/${d!.client_id}`); };
+  const delDelivery = async () => { await supabase.from("deliveries").delete().eq("id", id); router.replace(c ? clientPath(c) : `/clientes/${d!.client_id}`); };
 
   const unscheduled = posts.filter((p) => !p.scheduled_at).length;
 
   if (!d || !c) return <p className="text-mute">Carregando…</p>;
   return (
     <>
-      <Link href={`/clientes/${c.id}`} className="text-sm font-semibold text-mute hover:text-ink">← {c.name}</Link>
+      <Link href={clientPath(c)} className="text-sm font-semibold text-mute hover:text-ink">← {c.name}</Link>
       <div className="mt-3 flex flex-wrap items-center gap-3">
         <input aria-label="Título da entrega" className="title-wide min-w-0 flex-1 bg-transparent text-[clamp(30px,4.4vw,44px)] outline-none focus:underline focus:decoration-accent" value={d.title}
           onChange={(e) => setD({ ...d, title: e.target.value })} onBlur={(e) => saveDelivery({ title: e.target.value })} />

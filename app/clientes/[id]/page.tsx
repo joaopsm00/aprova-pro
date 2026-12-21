@@ -10,6 +10,7 @@ import ConnectInstagram, { checkConnection } from "@/components/ConnectInstagram
 import Avatar from "@/components/Avatar";
 import ProfileSimulator from "@/components/ProfileSimulator";
 import type { ProfileSim } from "@/lib/simulador";
+import { clientPath, isUuid } from "@/lib/clientPath";
 import { supabase, type Client, type Delivery, type Post } from "@/lib/supabase";
 import { MONTHS, addDays, dayKey, fmtDate, fmtTime, mondayOf, nextMonthTitle, relDays } from "@/lib/dates";
 import { KIND_LABEL, coverOf, thumb } from "@/lib/drive";
@@ -24,7 +25,10 @@ const adjusted = (p: Post) => p.approval === "ajuste";
 const missing = (p: Post) => (p.kind === "reels" ? (!p.video_id ? "sem vídeo" : !p.cover_id ? "sem capa" : "") : !p.media?.length ? "sem arte" : "");
 
 function ClientPage() {
-  const { id } = useParams<{ id: string }>();
+  // o endereço aceita o slug (/clientes/emporiocountry) ou o id antigo, que troca para o slug
+  const { id: key } = useParams<{ id: string }>();
+  const [id, setId] = useState("");
+  const [missingClient, setMissingClient] = useState(false);
   const router = useRouter();
   const [c, setC] = useState<Client | null>(null);
   const [dels, setDels] = useState<Delivery[]>([]);
@@ -47,13 +51,23 @@ function ClientPage() {
 
   useEffect(() => {
     (async () => {
-      const [a, b, p, conn] = await Promise.all([
-        supabase.from("clients").select("*").eq("id", id).single(),
+      const k = decodeURIComponent(key || "");
+      if (c && (c.id === k || c.slug === k)) return; // já carregado (ex.: só trocou o endereço)
+      const { data: cl } = await supabase.from("clients").select("*").eq(isUuid(k) ? "id" : "slug", k.toLowerCase()).maybeSingle();
+      if (!cl) { setMissingClient(true); return; }
+      setC(cl as Client); setNotes((cl as Client).notes || ""); setId((cl as Client).id);
+      if ((cl as Client).slug && k !== (cl as Client).slug) router.replace(clientPath(cl as Client));
+    })();
+  }, [key]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  useEffect(() => {
+    if (!id) return;
+    (async () => {
+      const [b, p, conn] = await Promise.all([
         supabase.from("deliveries").select("*").eq("client_id", id).order("created_at", { ascending: false }),
         supabase.from("posts").select("*").eq("client_id", id).order("scheduled_at", { ascending: true, nullsFirst: false }).limit(1000),
         checkConnection(id),
       ]);
-      setC(a.data as Client); setNotes((a.data as Client)?.notes || "");
       setDels((b.data as Delivery[]) || []); setPosts((p.data as Post[]) || []);
       setIgConnected(conn.status === "connected");
     })();
@@ -114,6 +128,7 @@ function ClientPage() {
   const pend = posts.filter((p) => (missing(p) || !p.scheduled_at || adjusted(p)) && (!p.scheduled_at || new Date(p.scheduled_at).getTime() > now - 86400000));
   const late = past.filter((p) => !p.posted && now - new Date(p.scheduled_at!).getTime() < 7 * 86400000);
 
+  if (missingClient) return <p className="text-mute">Cliente não encontrado. <Link href="/" className="font-semibold text-ink underline">Voltar ao painel</Link></p>;
   if (!c) return <p className="text-mute">Carregando…</p>;
   const handle = c.handle?.replace(/^@/, "");
 
@@ -326,7 +341,7 @@ function ClientPage() {
       </div>
         </>
       )}
-      {edit && <EditClient c={c} onClose={() => setEdit(false)} onSaved={(n) => { setC(n); setNotes(n.notes || ""); refreshConnection(); }} onDeleted={() => router.replace("/")} />}
+      {edit && <EditClient c={c} onClose={() => setEdit(false)} onSaved={(n) => { setC(n); setNotes(n.notes || ""); refreshConnection(); if (n.slug && n.slug !== key) router.replace(clientPath(n)); }} onDeleted={() => router.replace("/")} />}
       {connecting && (
         <div className="fixed inset-0 z-50 grid place-items-center overflow-y-auto bg-black/50 p-4" onClick={() => { setConnecting(false); refreshConnection(); }}>
           <div className="card w-full max-w-lg p-6" onClick={(e) => e.stopPropagation()}>

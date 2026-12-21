@@ -2,9 +2,10 @@
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { supabase } from "@/lib/supabase";
+import { clientPath } from "@/lib/clientPath";
 import { firstPassStats, type ApprovedPost, type FirstPass } from "@/lib/tasks";
 
-type C = { id: string; name: string; color: string };
+type C = { id: string; name: string; color: string; slug?: string | null };
 const pct = (r: number) => `${Math.round(r * 100)}%`;
 const tone = (r: number) => (r >= 0.8 ? "text-ok" : r >= 0.6 ? "text-warn" : "text-bad");
 const bar = (r: number) => (r >= 0.8 ? "bg-ok" : r >= 0.6 ? "bg-warn" : "bg-bad");
@@ -52,7 +53,7 @@ export default function FirstPassCard({ clients }: { clients: C[] }) {
               const cl = name(c.client_id);
               return (
                 <li key={c.client_id}>
-                  <Link href={`/clientes/${c.client_id}`} className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1 hover:opacity-80">
+                  <Link href={clientPath(cl || { id: c.client_id })} className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1 hover:opacity-80">
                     <span className="flex min-w-0 items-center gap-1.5 text-sm font-semibold">
                       <span className="size-2 shrink-0 rounded-full" style={{ background: cl?.color }} />
                       <span className="truncate">{cl?.name || "Cliente"}</span>
