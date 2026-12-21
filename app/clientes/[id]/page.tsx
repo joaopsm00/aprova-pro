@@ -83,6 +83,11 @@ function ClientPage() {
     setPosts((ps) => ps.map((p) => (p.id === pid ? { ...p, posted: v } : p)));
     await supabase.from("posts").update({ posted: v }).eq("id", pid);
   };
+  // link fixo do cliente (o mesmo sempre): abre a entrega aguardando aprovação e deixa trocar de mês
+  const copyClientLink = async () => {
+    if (!c?.slug) return;
+    try { await navigator.clipboard.writeText(clientLink(c.slug)); setCopied("cliente"); setTimeout(() => setCopied(""), 2000); } catch {}
+  };
   const copyLink = async (d: Delivery) => {
     try { await navigator.clipboard.writeText(`${window.location.origin}/p/${d.public_token}`); setCopied(d.id); setTimeout(() => setCopied(""), 2000); } catch {}
   };
@@ -126,6 +131,13 @@ function ClientPage() {
             <span>{dels.length} entrega{dels.length === 1 ? "" : "s"}</span>
             <button className="font-semibold text-ink hover:underline" onClick={() => setEdit(true)}>Editar cliente</button>
           </p>
+          {c.slug && (
+            <p className="mt-1 flex flex-wrap items-center gap-x-3 text-sm">
+              <span className="text-mute">Link do cliente:</span>
+              <a className="font-semibold text-ink hover:underline" href={`/${c.slug}`} target="_blank" rel="noopener">{clientLink(c.slug).replace(/^https?:\/\//, "")} ↗</a>
+              <button className="font-semibold text-accent hover:underline" onClick={copyClientLink}>{copied === "cliente" ? "Link copiado ✓" : "Copiar"}</button>
+            </p>
+          )}
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <button
@@ -376,12 +388,28 @@ function Stat({ label, value, sub, tone }: { label: string; value: string; sub: 
   );
 }
 
+function clientLink(slug: string) {
+  return `${typeof window !== "undefined" ? window.location.origin : "https://aprovapost.app"}/${slug}`;
+}
+
 function EditClient({ c, onClose, onSaved, onDeleted }: { c: Client; onClose: () => void; onSaved: (c: Client) => void; onDeleted: () => void }) {
   const [f, setF] = useState(c);
   const [confirm, setConfirm] = useState(false);
+  const [err, setErr] = useState("");
   const save = async (e: React.FormEvent) => {
     e.preventDefault();
-    const { data } = await supabase.from("clients").update({ name: f.name, handle: f.handle?.replace(/^@/, "") || null, color: f.color, archived: f.archived }).eq("id", c.id).select("*").single();
+    setErr("");
+    const upd: Partial<Client> = { name: f.name, handle: f.handle?.replace(/^@/, "") || null, color: f.color, archived: f.archived };
+    const slug = (f.slug || "").trim().toLowerCase();
+    if (c.slug && slug !== c.slug) {
+      if (!/^[a-z0-9]([a-z0-9-]{0,58}[a-z0-9])?$/.test(slug)) { setErr("Use só letras minúsculas, números e hífen (sem espaço nem acento)."); return; }
+      upd.slug = slug;
+    }
+    const { data, error } = await supabase.from("clients").update(upd).eq("id", c.id).select("*").single();
+    if (error) {
+      setErr(error.code === "23505" ? "Esse link já é de outro cliente. Escolha outro." : /slug_reservado/.test(error.message) ? "Esse nome é uma página do app. Escolha outro." : "Não deu para salvar. Tente de novo.");
+      return;
+    }
     if (data) onSaved(data as Client);
     onClose();
   };
@@ -396,7 +424,19 @@ function EditClient({ c, onClose, onSaved, onDeleted }: { c: Client; onClose: ()
           <div><label className="label" htmlFor="eh">@ do Instagram</label><input id="eh" className="field" value={f.handle || ""} onChange={(e) => setF({ ...f, handle: e.target.value })} /></div>
           <div><label className="label" htmlFor="ec">Cor</label><input id="ec" type="color" className="h-[42px] w-14 rounded-lg border border-line bg-card p-1" value={f.color} onChange={(e) => setF({ ...f, color: e.target.value })} /></div>
         </div>
+        {c.slug && (
+          <>
+            <label className="label mt-4" htmlFor="es">Link do cliente</label>
+            <div className="flex items-center rounded-lg border border-line bg-card focus-within:ring-2 focus-within:ring-accent">
+              <span className="pl-3 text-sm text-mute">aprovapost.app/</span>
+              <input id="es" className="min-w-0 flex-1 bg-transparent py-2.5 pr-3 text-sm outline-none" value={f.slug || ""} autoComplete="off" spellCheck={false}
+                onChange={(e) => setF({ ...f, slug: e.target.value.toLowerCase().replace(/\s+/g, "-") })} />
+            </div>
+            <p className="mt-1 text-xs text-mute">É o mesmo link sempre. Se mudar, o link antigo para de funcionar.</p>
+          </>
+        )}
         <label className="mt-4 flex items-center gap-2 text-sm"><input type="checkbox" checked={f.archived} onChange={(e) => setF({ ...f, archived: e.target.checked })} /> Arquivar (some do painel)</label>
+        {err && <p role="alert" className="mt-4 text-sm font-semibold text-bad">{err}</p>}
         <div className="mt-6 flex flex-wrap items-center justify-end gap-2">
           {!confirm
             ? <button type="button" className="mr-auto text-sm font-semibold text-bad" onClick={() => setConfirm(true)}>Excluir cliente</button>
